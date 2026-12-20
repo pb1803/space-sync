@@ -160,6 +160,8 @@ export default function RoomUnderstandingPanel({
     {error&&<p role="alert" className="error-msg">{error}</p>}
     {active&&<div className="progress-track"><div style={{width:job?.progress+"%"}}/></div>}
 
+    {planes.length===0&&<ReconstructedRoomView denseId={denseId} compact/>}
+
     {planes.length>0&&<>
       <div className="understanding-step"><div className="eyebrow">01 / CONFIRM THE FLOOR</div>
         <h4>Select the plane that represents your floor</h4>
