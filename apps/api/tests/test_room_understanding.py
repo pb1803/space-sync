@@ -81,6 +81,12 @@ def test_propose_room_using_measured_reference():
     assert abs(layout["length"]-6)<.7
     assert abs(layout["height"]-3)<.5
     assert result["calibration"]["meters_per_colmap_unit"]==1
+    axes=result["room_basis"]
+    assert np.allclose(
+        np.cross(axes["width_axis"],axes["up"]),
+        axes["length_axis"],atol=1e-5,
+    )
+    assert abs(np.dot(axes["width_axis"],axes["up"]))<1e-5
     labels={p["id"]:p["label"] for p in result["surface_labels"]}
     assert labels[0]=="floor"
     assert labels[1]=="wall_candidate"
@@ -163,6 +169,13 @@ def test_phase6_analysis_to_review_api(monkeypatch):
     assert proposed.status_code==200,proposed.text
     assert proposed.json()["proposal"]["width"]>3
     assert proposed.json()["status"]=="awaiting_user_confirmation"
+    scanned_room=proposed.json()["proposal"]
+    assert scanned_room["source"]["dense_id"]==dense_id
+    assert scanned_room["source"]["meters_per_unit"]==1
+    assert len(scanned_room["source"]["origin_xyz_colmap"])==3
+    saved=client.post("/rooms",json=scanned_room)
+    assert saved.status_code==201,saved.text
+    assert client.get(f"/rooms/{saved.json()['id']}").json()["source"]["dense_id"]==dense_id
     body["known_distance_m"]=0
     assert client.post(f"/dense/{dense_id}/layout-proposal",json=body).status_code==422
     assert client.delete(f"/captures/{dense['capture_id']}").status_code==204
