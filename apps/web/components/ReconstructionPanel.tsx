@@ -1,0 +1,104 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import SparseCloudViewer, { type SparseCloud } from "./SparseCloudViewer";
+
+const API=(process.env.NEXT_PUBLIC_API_URL||"http://127.0.0.1:8000").replace(/\/$/,"");
+type Job = {
+  id:string;capture_id:string;status:"queued"|"running"|"completed"|"failed";
+  stage:string;progress:number;error:string|null;use_gpu:boolean;
+  metrics:null|{registered_images:number;input_images:number;sparse_points:number;mean_reprojection_error_pixels:number|null};
+};
+type Capabilities={colmap_installed:boolean;colmap_executable:string|null;phase:string};
+type Result={registration_fraction:number;matched_pairs_diagnostic:Array<{from:string;to:string;orb_ratio_matches:number}>;note:string};
+
+export default function ReconstructionPanel({captureId,frameCount}:{captureId:string;frameCount:number}){
+  const [capabilities,setCapabilities]=useState<Capabilities|null>(null);
+  const [job,setJob]=useState<Job|null>(null);
+  const [cloud,setCloud]=useState<SparseCloud|null>(null);
+  const [result,setResult]=useState<Result|null>(null);
+  const [useGPU,setUseGPU]=useState(true);
+  const [error,setError]=useState("");
+  const [starting,setStarting]=useState(false);
+
+  useEffect(()=>{
+    let canceled=false;
+    setJob(null);setCloud(null);setResult(null);setError("");
+    void Promise.all([
+      fetch(API+"/sfm/capabilities").then(r=>r.ok?r.json():null).catch(()=>null),
+      fetch(API+"/captures/"+captureId+"/reconstruction").then(r=>r.ok?r.json():null).catch(()=>null),
+    ]).then(([caps,previous])=>{if(!canceled){setCapabilities(caps);setJob(previous);}});
+    return ()=>{canceled=true;};
+  },[captureId]);
+
+  const refresh=useCallback(async(id:string)=>{
+    try{
+      const response=await fetch(API+"/reconstructions/"+id,{cache:"no-store"});
+      if(!response.ok)throw Error("Reconstruction status unavailable");
+      const data:Job=await response.json();
+      if(data.capture_id===captureId)setJob(data);
+    }catch{setError("Cannot contact reconstruction worker. Check the local API.");}
+  },[captureId]);
+  useEffect(()=>{
+    if(!job || !["queued","running"].includes(job.status))return;
+    const timer=setInterval(()=>void refresh(job.id),1800);
+    return ()=>clearInterval(timer);
+  },[job,refresh]);
+
+  useEffect(()=>{
+    if(!job || job.status!=="completed")return;
+    let canceled=false;
+    void Promise.all([
+      fetch(API+"/reconstructions/"+job.id+"/cloud").then(async r=>{if(!r.ok)throw Error("Point cloud could not be loaded");return r.json() as Promise<SparseCloud>;}),
+      fetch(API+"/reconstructions/"+job.id+"/result").then(async r=>{if(!r.ok)throw Error("Metrics could not be loaded");return r.json() as Promise<Result>;}),
+    ]).then(([points,metrics])=>{if(!canceled){setCloud(points);setResult(metrics);}})
+      .catch(e=>{if(!canceled)setError(e instanceof Error?e.message:"Failed to load point cloud");});
+    return ()=>{canceled=true;};
+  },[job?.id,job?.status]);
+
+  async function start(){
+    setStarting(true);setError("");setCloud(null);setResult(null);
+    try{
+      const response=await fetch(API+"/captures/"+captureId+"/reconstruct?use_gpu="+useGPU,{method:"POST"});
+      const data=await response.json();
+      if(!response.ok)throw Error(data?.detail||"Unable to start reconstruction");
+      setJob(data as Job);
+    }catch(e){setError(e instanceof Error?e.message:"Unable to start reconstruction");}
+    finally{setStarting(false);}
+  }
+
+  const active=job?.status==="queued"||job?.status==="running";
+  const installed=capabilities?.colmap_installed===true;
+  return <div className="sfm-panel">
+    <div className="sfm-head"><div><div className="eyebrow">PHASE 4 / STRUCTURE FROM MOTION</div>
+      <h3>Reconstruct camera poses & sparse geometry</h3>
+      <p className="muted">COLMAP extracts SIFT features, matches overlapping views and triangulates sparse 3D points.</p></div>
+      <span className={"connection "+(installed?"online":"offline")}>{installed?"COLMAP detected":"COLMAP not detected"}</span>
+    </div>
+    <div className="sfm-actions">
+      <label className="sfm-gpu"><input type="checkbox" checked={useGPU} onChange={e=>setUseGPU(e.target.checked)}/> Use GPU acceleration (RTX 3050)</label>
+      <button className="primary" disabled={starting||active||!installed||frameCount<3} onClick={()=>void start()}>
+        {starting?"Submitting…":active?"Reconstruction in progress":job?.status==="completed"?"Reconstruct again":"Start sparse reconstruction"}
+      </button>
+    </div>
+    {!installed&&<p className="sfm-help">The local COLMAP CLI is required. Install COLMAP and add it to PATH or configure SPACE_SYNC_COLMAP_BIN before starting the API.</p>}
+    {frameCount<3&&<p className="sfm-help">At least three frames are required; eight or more sharp overlapping views are recommended.</p>}
+    {job&&<div className="sfm-job" role="status"><div className="sfm-status">
+      <strong>{job.status==="failed"?"Reconstruction failed":job.status==="completed"?"Sparse reconstruction completed":job.stage}</strong>
+      <span>{job.progress}%</span></div>
+      <div className="progress-track"><div style={{width:job.progress+"%"}}/></div>
+      {job.status==="failed"&&<p className="error-msg">{job.error||"COLMAP could not reconstruct this capture."}</p>}
+    </div>}
+    {error&&<div className="error-msg" role="alert">{error}</div>}
+    {job?.status==="completed"&&job.metrics&&<div className="sfm-metrics">
+      <div><strong>{job.metrics.registered_images}/{job.metrics.input_images}</strong><span>Camera views registered</span></div>
+      <div><strong>{job.metrics.sparse_points.toLocaleString()}</strong><span>Triangulated points</span></div>
+      <div><strong>{job.metrics.mean_reprojection_error_pixels?.toFixed(2)??"—"}</strong><span>Mean reprojection error (px)</span></div>
+    </div>}
+    {cloud&&<><SparseCloudViewer cloud={cloud}/>
+      <div className="sfm-download"><span className="muted">Sparse cloud: {cloud.points.length.toLocaleString()} displayed out of {cloud.total_points.toLocaleString()} reconstructed points.</span>
+        <a href={API+"/reconstructions/"+job?.id+"/export"} download="space-sync-sparse-colmap.zip">Export COLMAP model ZIP</a>
+      </div>
+      {result&&<p className="sfm-help">{result.note} Adjacent-frame ORB matches are diagnostic only; COLMAP uses SIFT matching for reconstruction.</p>}
+    </>}
+  </div>;
+}
