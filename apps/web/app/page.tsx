@@ -164,7 +164,14 @@ export default function Home(){
          <button className="primary" onClick={exportJSON}>Export layout</button>
        </div>}
      </header>
-     {tab==="capture"?<CaptureStudio onOpenMesh={(denseId)=>{setReconstructedMesh(denseId);setTab("editor");}}/>:<>
+     {tab==="capture"?<CaptureStudio
+       onOpenMesh={(denseId)=>{setReconstructedMesh(denseId);setTab("editor");}}
+       onApplyRoom={(room)=>{
+         if(!isLayout(room)){setNotice("Generated room dimensions are invalid.");return;}
+         commit(room);setSelected(null);setReconstructedMesh(null);setTab("editor");
+         setNotice("Editable room created from the scan. Verify dimensions before decorating. Use Save to database to keep it.");
+       }}
+     />:<>
        {reconstructedMesh?<ReconstructedRoomView denseId={reconstructedMesh} onClose={()=>setReconstructedMesh(null)}/>:<section className="editor">
          <div className="editor-toolbar"><div className="toolgroup"><span className="status-dot"/><span>LIVE 3D EDITOR</span>
            <span className="separator"/>
