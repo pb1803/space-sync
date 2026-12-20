@@ -4,6 +4,7 @@ import { Grid, OrbitControls, TransformControls } from "@react-three/drei";
 import { Suspense, useEffect, useRef, useState } from "react";
 import type { Group } from "three";
 import CaptureStudio from "../components/CaptureStudio";
+import ReconstructedRoomView from "../components/ReconstructedRoomView";
 import { INITIAL, KINDS, SIZE, COLOR, isLayout, canPlace, findPlacement, snap, snapRotation, type Layout, type Item, type Kind } from "../lib/room";
 
 const API=(process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/$/,"");
@@ -38,6 +39,7 @@ export default function Home(){
  const [selected,setSelected]=useState<string|null>(null);
  const [mode,setMode]=useState<"translate"|"rotate">("translate");
  const [tab,setTab]=useState<"editor"|"capture">("editor");
+ const [reconstructedMesh,setReconstructedMesh]=useState<string|null>(null);
  const [notice,setNotice]=useState("");
  const [ready,setReady]=useState(false);
  const fileRef=useRef<HTMLInputElement>(null);
@@ -162,8 +164,8 @@ export default function Home(){
          <button className="primary" onClick={exportJSON}>Export layout</button>
        </div>}
      </header>
-     {tab==="capture"?<CaptureStudio/>:<>
-       <section className="editor">
+     {tab==="capture"?<CaptureStudio onOpenMesh={(denseId)=>{setReconstructedMesh(denseId);setTab("editor");}}/>:<>
+       {reconstructedMesh?<ReconstructedRoomView denseId={reconstructedMesh} onClose={()=>setReconstructedMesh(null)}/>:<section className="editor">
          <div className="editor-toolbar"><div className="toolgroup"><span className="status-dot"/><span>LIVE 3D EDITOR</span>
            <span className="separator"/>
            <button className={mode==="translate"?"active":""} onClick={()=>setMode("translate")}>Move</button>
@@ -188,7 +190,7 @@ export default function Home(){
          <div className="editor-footer"><div><strong>{layout.name||"Untitled room"}</strong>
            <span className="muted"> · {layout.width} × {layout.length} × {layout.height} m</span></div>
            <span className="muted">Collision-aware editing · Local-first</span></div>
-       </section>
+       </section>}
        <div className="bottom-row"><div><div className="eyebrow">NEXT: CAPTURE YOUR ACTUAL ROOM</div>
          <h3>Reconstruct from photos and video</h3><p className="muted">Use Room Capture to upload photos or a walkthrough and inspect extracted frames.</p></div>
          <button className="primary" onClick={()=>setTab("capture")}>Open Room Capture</button>
