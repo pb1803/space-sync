@@ -238,11 +238,15 @@ def propose_editable_room(
     else:
         tangent = np.asarray(floor["tangent"], dtype=float)
         x_axis = _unit(tangent - float(tangent @ up) * up)
-    z_axis = _unit(np.cross(up, x_axis))
+    z_axis = _unit(np.cross(x_axis, up))
     floor_corners = np.asarray(floor["corners"], dtype=np.float64)
     rel = floor_corners - floor_center
     horizontal_x = rel @ x_axis
     horizontal_z = rel @ z_axis
+    # Align the 3D reference mesh to a centered editor floor at y=0.
+    midpoint_x = float((horizontal_x.min() + horizontal_x.max()) / 2)
+    midpoint_z = float((horizontal_z.min() + horizontal_z.max()) / 2)
+    room_origin = floor_center + midpoint_x * x_axis + midpoint_z * z_axis
     width_units = float(np.ptp(horizontal_x))
     length_units = float(np.ptp(horizontal_z))
     # Estimate positive room height using robust (not max) scene extents.
@@ -300,7 +304,7 @@ def propose_editable_room(
             "flip_up": flip_up,
         },
         "room_basis": {
-            "origin_xyz_colmap": _round_vec(floor_center),
+            "origin_xyz_colmap": _round_vec(room_origin),
             "up": _round_vec(up),
             "width_axis": _round_vec(x_axis),
             "length_axis": _round_vec(z_axis),
