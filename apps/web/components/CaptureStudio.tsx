@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import ReconstructionPanel from "./ReconstructionPanel";
 
 const API = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 type Frame = {filename:string;width:number;height:number;sharpness:number;brightness:number;warnings:string[];timestamp_seconds:number|null;preview_url:string};
@@ -102,7 +103,7 @@ export default function CaptureStudio(){
       </div>
     </div>
     {active&&<div className="capture-results">
-      <div className="results-heading"><div><div className="eyebrow">03 / PREPROCESSING RESULT</div><h3>{active.frame_count} frames ready for reconstruction</h3><p className="muted">Source: {active.source_type} · Status: {active.status}. Camera poses and meshes are not generated yet.</p></div><button onClick={()=>void remove(active.id)}>Delete capture</button></div>
+      <div className="results-heading"><div><div className="eyebrow">03 / PREPROCESSING RESULT</div><h3>{active.frame_count} frames ready for reconstruction</h3><p className="muted">Source: {active.source_type} · Status: {active.status}. Preprocessed frames are ready. Use Phase 4 below to estimate camera poses and sparse points.</p></div><button onClick={()=>void remove(active.id)}>Delete capture</button></div>
       <div className="frame-grid">{active.frames.map((frame,i)=><div className="frame-card" key={frame.filename}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={API+frame.preview_url} alt={"Extracted room frame "+(i+1)} loading="lazy"/>
@@ -111,6 +112,7 @@ export default function CaptureStudio(){
         {frame.warnings.map(w=><p className="frame-warning" key={w}>⚠ {w}</p>)}
         {!frame.warnings.length&&<p className="frame-good">Image quality checks passed</p>}
       </div>)}</div>
+      <ReconstructionPanel captureId={active.id} frameCount={active.frame_count}/>
     </div>}
     {history.length>0&&<div className="capture-history"><div className="eyebrow">PREVIOUS CAPTURES</div><div className="history-list">{history.map(c=><button className={active?.id===c.id?"active":""} key={c.id} onClick={()=>setActive(c)}>{c.source_type==="video"?"Video":"Photos"} · {c.frame_count} frames <span className="muted">{c.id.slice(0,8)}</span></button>)}</div></div>}
   </section>;
