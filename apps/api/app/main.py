@@ -13,6 +13,7 @@ import cv2
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from .capture import (
@@ -141,9 +142,9 @@ async def upload_capture(files: list[UploadFile] = File(...)):
                 raise HTTPException(status_code=415, detail=f"File {index + 1} has an invalid signature")
             source_names.append(Path((uploaded.filename or "upload").replace("\\", "/")).name[:150])
             if suffix in IMAGE_TYPES:
-                frames.append(process_image(target, capture_dir, f"frame-{index:03d}"))
+                frames.append(await run_in_threadpool(process_image, target, capture_dir, f"frame-{index:03d}"))
             else:
-                frames.extend(process_video(target, capture_dir))
+                frames.extend(await run_in_threadpool(process_video, target, capture_dir))
         capture = {
             "id": str(capture_id),
             "status": "preprocessed",
