@@ -6,7 +6,7 @@ Convert a previously generated **real** Phase 5 dense COLMAP point cloud and GLB
 
 ## Pipeline
 
-\`\`\`text
+```text
 Photo / video upload
    └─ Phase 3 OpenCV frames and quality warnings
        └─ Phase 4 COLMAP camera poses and sparse SfM
@@ -19,41 +19,41 @@ Photo / video upload
                        └─ Floor footprint + ceiling-height estimates
                        └─ Review and correct dimensions
                            └─ Editable parametric room + optional aligned GLB reference
-\`\`\`
+```
 
 ## Main backend files
 
-- \`apps/api/app/room_understanding.py\`: native Open3D point-cloud RANSAC, candidate footprints, calibration, and semantic-orientation labels.
-- \`apps/api/app/room_analysis_jobs.py\`: queued/running/completed/failed SQLite job lifecycle, shared single-worker execution with COLMAP.
-- \`apps/api/app/main.py\`: endpoints for candidate analysis and room proposals; optional \`ScanProvenance\` saved with room records.
-- \`apps/api/tests/test_room_understanding.py\`: deterministic plane/calibration math, API lifecycle, invalid-reference checks.
-- \`apps/api/tests/test_room_understanding_native.py\`: opt-in real Open3D segmentation smoke test using generated synthetic cuboid surfaces.
+- `apps/api/app/room_understanding.py`: native Open3D point-cloud RANSAC, candidate footprints, calibration, and semantic-orientation labels.
+- `apps/api/app/room_analysis_jobs.py`: queued/running/completed/failed SQLite job lifecycle, shared single-worker execution with COLMAP.
+- `apps/api/app/main.py`: endpoints for candidate analysis and room proposals; optional `ScanProvenance` saved with room records.
+- `apps/api/tests/test_room_understanding.py`: deterministic plane/calibration math, API lifecycle, invalid-reference checks.
+- `apps/api/tests/test_room_understanding_native.py`: opt-in real Open3D segmentation smoke test using generated synthetic cuboid surfaces.
 
 ## Main frontend files
 
-- \`RoomUnderstandingPanel.tsx\`: explicit floor choice, two raycast landmarks, distance entry, dimensions review, and confirmation.
-- \`ReconstructedRoomView.tsx\`: GLB picker, optional raycast reference markers and selected-plane outline.
-- \`AlignedScanOverlay.tsx\`: faded mesh in the editing scene with no raycast interception of furniture.
-- \`lib/scanTransform.ts\`: COLMAP coordinate-to-room metric matrix; unit tested in \`scanTransform.test.ts\`.
-- \`lib/room.ts\`: optional source provenance with dense job ID, calibrated dimensions, floor choice, and basis.
+- `RoomUnderstandingPanel.tsx`: explicit floor choice, two raycast landmarks, distance entry, dimensions review, and confirmation.
+- `ReconstructedRoomView.tsx`: GLB picker, optional raycast reference markers and selected-plane outline.
+- `AlignedScanOverlay.tsx`: faded mesh in the editing scene with no raycast interception of furniture.
+- `lib/scanTransform.ts`: COLMAP coordinate-to-room metric matrix; unit tested in `scanTransform.test.ts`.
+- `lib/room.ts`: optional source provenance with dense job ID, calibrated dimensions, floor choice, and basis.
 
 ## Coordinate transform
 
-Let \`p\` be a point from the GLB in raw COLMAP units. Let \`o\` be the estimated center of the visible floor footprint, and \`x\`, \`u\`, \`z\` an orthonormal, right-handed basis where \`u\` is user-confirmed floor-up. With a scale \`s\` meters per COLMAP unit:
+Let `p` be a point from the GLB in raw COLMAP units. Let `o` be the estimated center of the visible floor footprint, and `x`, `u`, `z` an orthonormal, right-handed basis where `u` is user-confirmed floor-up. With a scale `s` meters per COLMAP unit:
 
-\`\`\`text
+```text
 editor_point = s * [
     dot(p - o, x),
     dot(p - o, u),
     dot(p - o, z)
 ]
-\`\`\`
+```
 
-We require two 3D points \`a\`, \`b\` chosen by the user and their measured physical straight-line distance \`L_m\`:
+We require two 3D points `a`, `b` chosen by the user and their measured physical straight-line distance `L_m`:
 
-\`\`\`text
+```text
 s = L_m / ||b - a||
-\`\`\`
+```
 
 With one measured reference, the scale is determined but still depends on the user's ability to pick the correct 3D points and the quality of the reconstruction.
 
@@ -62,7 +62,7 @@ With one measured reference, the scale is determined but still depends on the us
 - Plane RANSAC returns **geometry candidates**, not authoritative semantic labels.
 - The user explicitly selects the true floor. A dominant planar patch might be a wall, ceiling or tabletop.
 - Up direction is chosen based on scene point distribution relative to the chosen plane. The user can invert it.
-- Normals nearly perpendicular to up are labeled \`wall_candidate\`; parallel elevated planes can be \`ceiling_candidate\`.
+- Normals nearly perpendicular to up are labeled `wall_candidate`; parallel elevated planes can be `ceiling_candidate`.
 - Room dimensions are estimated from the cropped planar floor support and the vertical scene span; therefore missing floors or ceilings may bias the result.
 - The editor accepts only dimensions 1–20 m. Invalid calibration is rejected with an actionable explanation rather than silently clamped.
 
@@ -78,7 +78,7 @@ With one measured reference, the scale is determined but still depends on the us
 
 ## First real-device acceptance test
 
-Run after installing COLMAP CUDA and \`requirements-dense.txt\`.
+Run after installing COLMAP CUDA and `requirements-dense.txt`.
 
 1. Capture a small rectangular room with 12–25 sharp overlapping photos in daylight. Include all wall/floor edges.
 2. Measure two clearly identifiable points about 1–3 m apart with a tape measure.
