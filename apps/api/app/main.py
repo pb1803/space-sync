@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import json
 import os
 import shutil
+import zipfile
 import sqlite3
 import cv2
 
@@ -16,12 +17,15 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
+from .reconstruction_jobs import any_active_for_capture, database as job_database, enqueue, get_job, latest_for_capture
+from .sfm import find_colmap
+
 from .capture import (
     CaptureError, IMAGE_TYPES, VIDEO_TYPES, MAX_FILES, MAX_IMAGE_BYTES,
     MAX_TOTAL_BYTES, MAX_VIDEO_BYTES, is_signature_valid, process_image, process_video,
 )
 
-app = FastAPI(title="Space Sync API", version="0.3.0")
+app = FastAPI(title="Space Sync API", version="0.4.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
@@ -69,7 +73,7 @@ def _fetch(table: Literal["rooms", "captures"], identifier: UUID) -> str:
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "version": "0.3.0"}
+    return {"status": "ok", "version": "0.4.0"}
 
 
 @app.post("/rooms", response_model=Room, status_code=201)
@@ -197,6 +201,98 @@ def get_frame(capture_id: UUID, filename: str):
 @app.delete("/captures/{capture_id}", status_code=204)
 def delete_capture(capture_id: UUID):
     _fetch("captures", capture_id)
+    if any_active_for_capture(DB_PATH, str(capture_id)):
+        raise HTTPException(status_code=409, detail="Cannot delete a capture while reconstruction is running")
     with connect() as db:
         db.execute("DELETE FROM captures WHERE id = ?", (str(capture_id),))
+    with job_database(DB_PATH) as db:
+        db.execute("DELETE FROM reconstructions WHERE capture_id = ?", (str(capture_id),))
     shutil.rmtree(ASSETS_ROOT / str(capture_id), ignore_errors=True)
+
+
+@app.get("/sfm/capabilities")
+def reconstruction_capabilities():
+    executable = find_colmap()
+    return {
+        "colmap_installed": executable is not None,
+        "colmap_executable": executable,
+        "supports_cpu_fallback": True,
+        "phase": "Sparse Structure from Motion — not dense mesh reconstruction",
+    }
+
+
+@app.post("/captures/{capture_id}/reconstruct", status_code=202)
+def reconstruct_capture(capture_id: UUID, use_gpu: bool = True):
+    capture = json.loads(_fetch("captures", capture_id))
+    if capture["frame_count"] < 3:
+        raise HTTPException(status_code=422, detail="At least 3 captured frames are required; 8–25 recommended")
+    if find_colmap() is None:
+        raise HTTPException(
+            status_code=503,
+            detail="COLMAP unavailable. Install the local COLMAP CLI and set SPACE_SYNC_COLMAP_BIN or add it to PATH.",
+        )
+    return enqueue(DB_PATH, ASSETS_ROOT, capture, use_gpu)
+
+
+@app.get("/captures/{capture_id}/reconstruction")
+def capture_reconstruction(capture_id: UUID):
+    _fetch("captures", capture_id)
+    job = latest_for_capture(DB_PATH, str(capture_id))
+    if job is None:
+        raise HTTPException(status_code=404, detail="No reconstruction has been started")
+    return job
+
+
+def _valid_job(job_id: UUID) -> dict:
+    job = get_job(DB_PATH, str(job_id))
+    if job is None:
+        raise HTTPException(status_code=404, detail="Reconstruction not found")
+    return job
+
+
+def _result_dir(job: dict) -> Path:
+    return ASSETS_ROOT / job["capture_id"] / "reconstructions" / job["id"]
+
+
+@app.get("/reconstructions/{job_id}")
+def reconstruction_status(job_id: UUID):
+    return _valid_job(job_id)
+
+
+@app.get("/reconstructions/{job_id}/result")
+def reconstruction_result(job_id: UUID):
+    job = _valid_job(job_id)
+    if job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Reconstruction has not completed")
+    result_path = _result_dir(job) / "result.json"
+    if not result_path.is_file():
+        raise HTTPException(status_code=404, detail="Result file is missing")
+    return json.loads(result_path.read_text(encoding="utf-8"))
+
+
+@app.get("/reconstructions/{job_id}/cloud")
+def reconstruction_cloud(job_id: UUID):
+    job = _valid_job(job_id)
+    if job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Reconstruction has not completed")
+    cloud_path = _result_dir(job) / "cloud.json"
+    if not cloud_path.is_file():
+        raise HTTPException(status_code=404, detail="Sparse cloud is missing")
+    return FileResponse(cloud_path, media_type="application/json")
+
+
+@app.get("/reconstructions/{job_id}/export")
+def export_sparse_model(job_id: UUID):
+    job = _valid_job(job_id)
+    if job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Reconstruction has not completed")
+    result_dir = _result_dir(job)
+    txt_dir = result_dir / "model_txt"
+    files = ["cameras.txt", "images.txt", "points3D.txt"]
+    if not all((txt_dir / filename).is_file() for filename in files):
+        raise HTTPException(status_code=404, detail="COLMAP text model is missing")
+    archive_path = result_dir / "sparse-colmap.zip"
+    with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for filename in files:
+            archive.write(txt_dir / filename, arcname=filename)
+    return FileResponse(archive_path, media_type="application/zip", filename="space-sync-sparse-colmap.zip")
