@@ -56,12 +56,20 @@ class Furniture(BaseModel):
     rotation: float = 0
 
 
+class ScanProvenance(BaseModel):
+    dense_id: UUID
+    floor_plane_id: int = Field(ge=0, le=30)
+    meters_per_unit: float = Field(gt=0, allow_inf_nan=False)
+    measured_distance_m: float = Field(gt=0, le=30, allow_inf_nan=False)
+
+
 class RoomCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     width: float = Field(ge=1, le=20)
     length: float = Field(ge=1, le=20)
     height: float = Field(ge=1, le=20)
     items: list[Furniture] = Field(default_factory=list, max_length=300)
+    source: ScanProvenance | None = None
 
 
 class Room(RoomCreate):
@@ -493,7 +501,7 @@ def detected_room_planes(job_id: UUID):
 def room_layout_proposal(job_id: UUID, payload: LayoutCalibrationRequest):
     data = _read_plane_analysis(job_id)
     try:
-        return propose_editable_room(
+        result = propose_editable_room(
             data,
             payload.floor_plane_id,
             list(payload.point_a),
@@ -501,5 +509,12 @@ def room_layout_proposal(job_id: UUID, payload: LayoutCalibrationRequest):
             payload.known_distance_m,
             payload.flip_up,
         )
+        result["proposal"]["source"] = {
+            "dense_id": str(job_id),
+            "floor_plane_id": payload.floor_plane_id,
+            "meters_per_unit": result["calibration"]["meters_per_colmap_unit"],
+            "measured_distance_m": payload.known_distance_m,
+        }
+        return result
     except (RoomUnderstandingError, ValueError, FloatingPointError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
