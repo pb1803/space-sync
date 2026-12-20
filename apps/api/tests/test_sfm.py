@@ -104,6 +104,9 @@ def test_sparse_pipeline_integration_with_mocked_colmap(tmp_path, monkeypatch):
     assert stages[-1] == 100
     cloud = json.loads((output_dir / "cloud.json").read_text())
     assert len(cloud["points"]) == 12
+    ply = (output_dir / "sparse.ply").read_text(encoding="utf-8")
+    assert ply.startswith("ply\nformat ascii 1.0\n")
+    assert "element vertex 12\n" in ply
 
 
 def test_api_unavailable_and_bad_frame_count(monkeypatch):
@@ -165,6 +168,7 @@ def test_completed_job_serves_cloud_result_and_export(tmp_path, monkeypatch):
         result = {"registered_images": 2, "input_images": 3,
                   "sparse_points": 12, "mean_reprojection_error_pixels": 0.3}
         (target / "result.json").write_text(json.dumps(result))
+        (target / "sparse.ply").write_text("ply\\nformat ascii 1.0\\nelement vertex 0\\nend_header\\n")
         (target / "cloud.json").write_text(json.dumps({"points": [[1,2,3,255,0,0]],
                                                      "cameras": [], "total_points": 12}))
         progress("Completed model conversion", 95)
@@ -182,4 +186,31 @@ def test_completed_job_serves_cloud_result_and_export(tmp_path, monkeypatch):
     assert client.get(f"/reconstructions/{job_id}/cloud").json()["total_points"] == 12
     assert client.get(f"/reconstructions/{job_id}/result").json()["registered_images"] == 2
     assert client.get(f"/reconstructions/{job_id}/export").status_code == 200
+    assert client.get(f"/reconstructions/{job_id}/ply").status_code == 200
     assert client.delete(f"/captures/{capture_id}").status_code == 204
+
+def test_colmap_matching_metrics_from_database(tmp_path):
+    import sqlite3
+    dbpath = tmp_path / "colmap.db"
+    with sqlite3.connect(dbpath) as db:
+        db.execute("CREATE TABLE two_view_geometries (rows INTEGER)")
+        db.execute("CREATE TABLE keypoints (rows INTEGER)")
+        db.executemany("INSERT INTO two_view_geometries VALUES (?)", [(34,), (20,), (2,)])
+        db.executemany("INSERT INTO keypoints VALUES (?)", [(400,), (200,)])
+    metrics = sfm.colmap_match_statistics(dbpath)
+    assert metrics["verified_image_pairs"] == 2
+    assert metrics["verified_correspondences"] == 54
+    assert metrics["sift_keypoints"] == 600
+
+
+def test_orb_overlap_diagnostics_with_shifted_views(tmp_path):
+    import cv2
+    import numpy as np
+    rng = np.random.default_rng(8)
+    original = rng.integers(0, 256, (480, 640), dtype=np.uint8)
+    shifted = np.roll(original, 9, axis=1)
+    for index, image in enumerate((original, shifted)):
+        assert cv2.imwrite(str(tmp_path / f"frame-{index:03d}.jpg"), image)
+    results = sfm.pairwise_feature_diagnostics(tmp_path)
+    assert len(results) == 1
+    assert results[0]["orb_ratio_matches"] >= 10
