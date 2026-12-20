@@ -25,13 +25,19 @@ from .dense_jobs import (
     database as dense_database,
     enqueue_dense, get_dense_job, latest_for_sparse,
 )
+from .room_analysis_jobs import (
+    any_active_for_capture as any_analysis_active_for_capture,
+    analysis_path, database as analysis_database, enqueue_analysis, latest_analysis,
+)
+from .room_understanding import RoomUnderstandingError, propose_editable_room
+
 
 from .capture import (
     CaptureError, IMAGE_TYPES, VIDEO_TYPES, MAX_FILES, MAX_IMAGE_BYTES,
     MAX_TOTAL_BYTES, MAX_VIDEO_BYTES, is_signature_valid, process_image, process_video,
 )
 
-app = FastAPI(title="Space Sync API", version="0.5.0")
+app = FastAPI(title="Space Sync API", version="0.6.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
@@ -79,7 +85,7 @@ def _fetch(table: Literal["rooms", "captures"], identifier: UUID) -> str:
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "version": "0.5.0"}
+    return {"status": "ok", "version": "0.6.0"}
 
 
 @app.post("/rooms", response_model=Room, status_code=201)
@@ -207,7 +213,11 @@ def get_frame(capture_id: UUID, filename: str):
 @app.delete("/captures/{capture_id}", status_code=204)
 def delete_capture(capture_id: UUID):
     _fetch("captures", capture_id)
-    if any_active_for_capture(DB_PATH, str(capture_id)) or any_dense_active_for_capture(DB_PATH, str(capture_id)):
+    if (
+        any_active_for_capture(DB_PATH, str(capture_id))
+        or any_dense_active_for_capture(DB_PATH, str(capture_id))
+        or any_analysis_active_for_capture(DB_PATH, str(capture_id))
+    ):
         raise HTTPException(status_code=409, detail="Cannot delete a capture while reconstruction is running")
     with connect() as db:
         db.execute("DELETE FROM captures WHERE id = ?", (str(capture_id),))
@@ -215,6 +225,8 @@ def delete_capture(capture_id: UUID):
         db.execute("DELETE FROM reconstructions WHERE capture_id = ?", (str(capture_id),))
     with dense_database(DB_PATH) as db:
         db.execute("DELETE FROM dense_jobs WHERE capture_id = ?", (str(capture_id),))
+    with analysis_database(DB_PATH) as db:
+        db.execute("DELETE FROM room_analyses WHERE capture_id = ?", (str(capture_id),))
     shutil.rmtree(ASSETS_ROOT / str(capture_id), ignore_errors=True)
 
 
@@ -420,3 +432,74 @@ def dense_mesh_ply(job_id: UUID):
 @app.get("/dense/{job_id}/point-cloud.ply")
 def dense_point_cloud_ply(job_id: UUID):
     return _dense_file(job_id, "fused.ply", "application/octet-stream")
+
+
+class LayoutCalibrationRequest(BaseModel):
+    floor_plane_id: int = Field(ge=0, le=30)
+    point_a: tuple[float, float, float]
+    point_b: tuple[float, float, float]
+    known_distance_m: float = Field(ge=0.1, le=30, allow_inf_nan=False)
+    flip_up: bool = False
+
+
+@app.post("/dense/{job_id}/analyze", status_code=202)
+def start_room_plane_analysis(job_id: UUID, force: bool = False):
+    job = _dense_job(job_id)
+    if job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Dense reconstruction must complete first")
+    source = _dense_result_dir(job) / "fused.ply"
+    if not source.is_file():
+        raise HTTPException(status_code=404, detail="Dense fused point cloud is missing")
+    if not dense_dependencies_available():
+        raise HTTPException(status_code=503, detail="Install optional Open3D dependencies")
+    return enqueue_analysis(DB_PATH, ASSETS_ROOT, job, force=force)
+
+
+@app.get("/dense/{job_id}/analysis")
+def room_plane_analysis_status(job_id: UUID):
+    _dense_job(job_id)
+    record = latest_analysis(DB_PATH, str(job_id))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Room analysis has not started")
+    return record
+
+
+def _read_plane_analysis(job_id: UUID) -> dict:
+    job = _dense_job(job_id)
+    record = latest_analysis(DB_PATH, str(job_id))
+    if not record or record["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Room plane analysis is not completed")
+    path = analysis_path(ASSETS_ROOT, job)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Room plane-analysis file missing")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@app.get("/dense/{job_id}/planes")
+def detected_room_planes(job_id: UUID):
+    data = _read_plane_analysis(job_id)
+    # Do not return 4,000 sampled XYZ observations to the browser.
+    return {
+        "status": "ready_for_floor_selection",
+        "planes": data["planes"],
+        "source": data["source"],
+        "total_source_points": data["total_source_points"],
+        "ransac_distance_threshold_colmap": data["ransac_distance_threshold_colmap"],
+        "note": data["note"],
+    }
+
+
+@app.post("/dense/{job_id}/layout-proposal")
+def room_layout_proposal(job_id: UUID, payload: LayoutCalibrationRequest):
+    data = _read_plane_analysis(job_id)
+    try:
+        return propose_editable_room(
+            data,
+            payload.floor_plane_id,
+            list(payload.point_a),
+            list(payload.point_b),
+            payload.known_distance_m,
+            payload.flip_up,
+        )
+    except (RoomUnderstandingError, ValueError, FloatingPointError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
