@@ -1,6 +1,12 @@
 export type Kind = "sofa" | "table" | "bed" | "chair" | "cabinet";
 export type Item = { id: string; kind: Kind; position: [number, number, number]; rotation: number };
-export type Layout = { name: string; width: number; length: number; height: number; items: Item[] };
+export type ScanProvenance = {
+  dense_id:string;floor_plane_id:number;meters_per_unit:number;measured_distance_m:number;
+};
+export type Layout = {
+  name:string;width:number;length:number;height:number;items:Item[];
+  source?:ScanProvenance|null;
+};
 export const INITIAL: Layout = { name: "My first room", width: 5, length: 6, height: 3, items: [] };
 export const SIZE: Record<Kind, [number,number,number]> = {
   sofa: [2.1,.8,.85], table:[1.3,.75,1], bed:[1.9,.5,2.1], chair:[.65,.9,.65], cabinet:[1.2,1.7,.5]
@@ -14,7 +20,14 @@ export const STEP = .25;
 export function isLayout(v:unknown): v is Layout {
   if(!v || typeof v!=="object")return false;
   const x=v as Layout;
-  return typeof x.name==="string" && x.name.length<=100
+  const source=x.source;
+  const validSource=source==null||(
+    typeof source.dense_id==="string" &&
+    Number.isInteger(source.floor_plane_id) && source.floor_plane_id>=0 &&
+    Number.isFinite(source.meters_per_unit) && source.meters_per_unit>0 &&
+    Number.isFinite(source.measured_distance_m) && source.measured_distance_m>0
+  );
+  return validSource && typeof x.name==="string" && x.name.length<=100
     && [x.width,x.length,x.height].every(n=>typeof n==="number" && Number.isFinite(n) && n>=1 && n<=20)
     && Array.isArray(x.items) && x.items.length<=300
     && x.items.every(i=>typeof i.id==="string" && KINDS.includes(i.kind)
