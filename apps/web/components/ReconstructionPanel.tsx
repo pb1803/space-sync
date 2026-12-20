@@ -9,7 +9,12 @@ type Job = {
   metrics:null|{registered_images:number;input_images:number;sparse_points:number;mean_reprojection_error_pixels:number|null};
 };
 type Capabilities={colmap_installed:boolean;colmap_executable:string|null;phase:string};
-type Result={registration_fraction:number;matched_pairs_diagnostic:Array<{from:string;to:string;orb_ratio_matches:number}>;note:string};
+type Result={
+  registration_fraction:number;
+  matched_pairs_diagnostic:Array<{from:string;to:string;orb_ratio_matches:number}>;
+  colmap_matching:{verified_image_pairs:number|null;verified_correspondences:number|null;sift_keypoints:number|null};
+  note:string;
+};
 
 export default function ReconstructionPanel({captureId,frameCount}:{captureId:string;frameCount:number}){
   const [capabilities,setCapabilities]=useState<Capabilities|null>(null);
@@ -94,9 +99,11 @@ export default function ReconstructionPanel({captureId,frameCount}:{captureId:st
       <div><strong>{job.metrics.sparse_points.toLocaleString()}</strong><span>Triangulated points</span></div>
       <div><strong>{job.metrics.mean_reprojection_error_pixels?.toFixed(2)??"—"}</strong><span>Mean reprojection error (px)</span></div>
     </div>}
+    {result?.colmap_matching?.verified_image_pairs!=null&&<p className="sfm-help">SIFT features: {result.colmap_matching.sift_keypoints?.toLocaleString() ?? "—"} · Geometrically verified pairs: {result.colmap_matching.verified_image_pairs.toLocaleString()} · Verified correspondences: {result.colmap_matching.verified_correspondences?.toLocaleString() ?? "—"}</p>}
     {cloud&&<><SparseCloudViewer cloud={cloud}/>
       <div className="sfm-download"><span className="muted">Sparse cloud: {cloud.points.length.toLocaleString()} displayed out of {cloud.total_points.toLocaleString()} reconstructed points.</span>
-        <a href={API+"/reconstructions/"+job?.id+"/export"} download="space-sync-sparse-colmap.zip">Export COLMAP model ZIP</a>
+        <div className="sfm-download-links"><a href={API+"/reconstructions/"+job?.id+"/ply"} download="space-sync-sparse.ply">Download sparse PLY</a>
+          <a href={API+"/reconstructions/"+job?.id+"/export"} download="space-sync-sparse-colmap.zip">Export COLMAP model ZIP</a></div>
       </div>
       {result&&<p className="sfm-help">{result.note} Adjacent-frame ORB matches are diagnostic only; COLMAP uses SIFT matching for reconstruction.</p>}
     </>}
