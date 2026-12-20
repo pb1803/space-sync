@@ -2,6 +2,10 @@ export type Kind = "sofa" | "table" | "bed" | "chair" | "cabinet";
 export type Item = { id: string; kind: Kind; position: [number, number, number]; rotation: number };
 export type ScanProvenance = {
   dense_id:string;floor_plane_id:number;meters_per_unit:number;measured_distance_m:number;
+  origin_xyz_colmap:[number,number,number];
+  width_axis_xyz:[number,number,number];
+  up_axis_xyz:[number,number,number];
+  length_axis_xyz:[number,number,number];
 };
 export type Layout = {
   name:string;width:number;length:number;height:number;items:Item[];
@@ -25,7 +29,11 @@ export function isLayout(v:unknown): v is Layout {
     typeof source.dense_id==="string" &&
     Number.isInteger(source.floor_plane_id) && source.floor_plane_id>=0 &&
     Number.isFinite(source.meters_per_unit) && source.meters_per_unit>0 &&
-    Number.isFinite(source.measured_distance_m) && source.measured_distance_m>0
+    Number.isFinite(source.measured_distance_m) && source.measured_distance_m>0 &&
+    ["origin_xyz_colmap","width_axis_xyz","up_axis_xyz","length_axis_xyz"].every(key=>{
+      const coords=source[key as keyof ScanProvenance];
+      return Array.isArray(coords)&&coords.length===3&&coords.every(Number.isFinite);
+    })
   );
   return validSource && typeof x.name==="string" && x.name.length<=100
     && [x.width,x.length,x.height].every(n=>typeof n==="number" && Number.isFinite(n) && n>=1 && n<=20)
