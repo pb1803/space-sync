@@ -73,6 +73,15 @@ COLMAP itself is a **separately installed CUDA-enabled executable** (https://col
 
 In Room Capture:
 
+Before a real room test, the optional native smoke test can verify your Open3D installation with synthetic geometry:
+
+```powershell
+$env:SPACE_SYNC_RUN_NATIVE_TESTS = "1"
+python -m pytest tests/test_dense_native.py -q
+```
+
+This does not run COLMAP or measure real-room accuracy.
+
 1. Upload at least 8–25 sharp, overlapping photos of a room (or a slow video).
 2. Run Phase 4 **Start sparse reconstruction** until camera poses and sparse points appear.
 3. Run Phase 5 **Generate 3D mesh**. Default `low_vram` is tuned conservatively for RTX 3050 laptops with 4 GB VRAM. Try `balanced` only if GPU/CPU memory permits.
