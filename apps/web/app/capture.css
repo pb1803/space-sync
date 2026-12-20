@@ -21,3 +21,5 @@
 .sfm-download a{display:inline-block;background:#eff4ff;color:#275cb6;padding:10px 13px;border-radius:9px;text-decoration:none;font-weight:700}
 .sfm-download a:hover{background:#deeafe}
 @media(max-width:600px){.sfm-head{flex-direction:column}.sfm-metrics{grid-template-columns:1fr}.sfm-viewer{height:300px}}
+
+.sfm-download-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
