@@ -61,6 +61,10 @@ class ScanProvenance(BaseModel):
     floor_plane_id: int = Field(ge=0, le=30)
     meters_per_unit: float = Field(gt=0, allow_inf_nan=False)
     measured_distance_m: float = Field(gt=0, le=30, allow_inf_nan=False)
+    origin_xyz_colmap: tuple[float, float, float]
+    width_axis_xyz: tuple[float, float, float]
+    up_axis_xyz: tuple[float, float, float]
+    length_axis_xyz: tuple[float, float, float]
 
 
 class RoomCreate(BaseModel):
@@ -514,6 +518,10 @@ def room_layout_proposal(job_id: UUID, payload: LayoutCalibrationRequest):
             "floor_plane_id": payload.floor_plane_id,
             "meters_per_unit": result["calibration"]["meters_per_colmap_unit"],
             "measured_distance_m": payload.known_distance_m,
+            "origin_xyz_colmap": result["room_basis"]["origin_xyz_colmap"],
+            "width_axis_xyz": result["room_basis"]["width_axis"],
+            "up_axis_xyz": result["room_basis"]["up"],
+            "length_axis_xyz": result["room_basis"]["length_axis"],
         }
         return result
     except (RoomUnderstandingError, ValueError, FloatingPointError) as exc:
