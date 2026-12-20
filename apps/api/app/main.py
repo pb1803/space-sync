@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import sqlite3
+import cv2
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
