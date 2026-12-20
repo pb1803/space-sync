@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import ReconstructedRoomView from "./ReconstructedRoomView";
+import RoomUnderstandingPanel from "./RoomUnderstandingPanel";
+import type { Layout } from "../lib/room";
 
 const API=(process.env.NEXT_PUBLIC_API_URL||"http://127.0.0.1:8000").replace(/\/$/,"");
 type Quality = "low_vram" | "balanced" | "detailed";
@@ -21,8 +22,8 @@ type Capabilities = {
 };
 
 export default function DenseReconstructionPanel({
-  sparseJobId, onOpenMesh,
-}:{sparseJobId:string;onOpenMesh?:(denseId:string)=>void}) {
+  sparseJobId, onOpenMesh, onApplyRoom,
+}:{sparseJobId:string;onOpenMesh?:(denseId:string)=>void;onApplyRoom?:(room:Layout)=>void}) {
   const [capabilities,setCapabilities]=useState<Capabilities|null>(null);
   const [job,setJob]=useState<DenseJob|null>(null);
   const [quality,setQuality]=useState<Quality>("low_vram");
@@ -124,7 +125,7 @@ export default function DenseReconstructionPanel({
           Open in 3D Studio
         </button>}
       </div>
-      <ReconstructedRoomView denseId={job.id} compact/>
+      <RoomUnderstandingPanel denseId={job.id} onApplyRoom={onApplyRoom}/>
     </>}
     <p className="sfm-help">The generated mesh has arbitrary reconstruction scale. Accurate room dimensions, object recognition and editing reconstructed walls are planned for Phase 6.</p>
   </section>;
