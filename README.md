@@ -2,16 +2,17 @@
 
 **Space Sync** is a local-first interactive room editor and photo/video capture preprocessing prototype. It is designed to grow into an AI-powered 3D reconstruction and interior design platform.
 
-## Status — phases 1–5
+## Status — phases 1–6
 
 - Phase 1: Next.js/TypeScript frontend, FastAPI + SQLite backend, CI and unit tests.
 - Phase 2: React Three Fiber editor, parametric walls and floor, five placeholder furniture shapes, move/rotate gizmos, 25 cm translation snap, 15 degree rotation snap, collision and room-boundary validation, undo/redo, local auto-save, JSON import/export and optional explicit backend sync.
 - Phase 3: upload 1–30 overlapping photos **or** one video; validate extensions and file signatures; bound upload sizes; save originals locally; extract up to 24 frames, downscale previews; compute blur and brightness checks; view capture gallery and delete local captures.
 - Phase 4: COLMAP SIFT feature extraction and exhaustive matching, incremental Structure-from-Motion, registered camera poses, sparse 3D colored feature points, OpenCV adjacent-view diagnostics, SQLite-backed progress jobs, 3D sparse viewer, model ZIP export. Native COLMAP execution on the RTX 3050 still requires local hardware testing.
 - Phase 5: dense multiview stereo and GPU depth maps, COLMAP stereo fusion, Open3D point cleanup and Poisson surface meshing, PLY and GLB export, persistent job progress, 3D mesh previews in Room Capture and the 3D Studio. **RTX 3050/real-room acceptance test is still pending**; CI uses mocked native tools.
-- **Not implemented:** automatic editable room geometry, metric scale calibration, object-aware placement on reconstructed surfaces, photorealistic texture baking, realistic furniture asset library, authentication, hosted deployment.
+- Phase 6: Open3D RANSAC geometric plane detection, explicit floor confirmation, wall/ceiling candidate classification, user-measured metric calibration, reviewed editable rectangular room layout, provenance-preserving backend save, and transparent mesh overlay aligned to the editable editor. **Real-world accuracy is not yet validated.**
+- **Not implemented:** robust freeform polygonal room-topology editing, automatic door/window detection, photorealistic texture baking, realistic furniture asset library, authentication, or public deployment.
 
-The editor starts with manual room dimensions. Uploaded captures can produce a **sparse point cloud and camera poses** followed by **dense depth maps, a fused cloud, and a viewable mesh** when COLMAP CUDA and Open3D are installed. Generated surfaces are viewable but not yet an editable measured room. Room persistence uses SQLite, whereas images/videos are stored in a local folder. There is no external paid AI service.
+The editor starts with manual room dimensions. Uploaded captures can produce a **sparse point cloud and camera poses** followed by **dense depth maps, a fused cloud, and a viewable mesh** when COLMAP CUDA and Open3D are installed. A user-confirmed, physically calibrated scan can now generate an **estimated editable rectangular room** with a translucent aligned mesh reference. This is not direct manipulation of the reconstructed triangle mesh; users must review and correct geometry. Room persistence uses SQLite, whereas images/videos are stored in a local folder. There is no external paid AI service.
 
 ## Run for development (Windows PowerShell)
 
@@ -118,6 +119,34 @@ The worker runs: `image_undistorter` → `patch_match_stereo` → `stereo_fusion
 | GET | `/dense/{dense_id}/mesh.ply` | Cleaned triangle mesh |
 | GET | `/dense/{dense_id}/mesh.glb` | Browser-ready GLB |
 
+## Phase 6: room understanding and editable geometry
+
+Full phase guide: [docs/phase-6-room-understanding.md](docs/phase-6-room-understanding.md).
+
+After finishing Phase 5 in **Room Capture**, select **Analyze surfaces**. The worker detects candidate geometric planes from the actual fused dense cloud using Open3D RANSAC. Select the true floor, click two points on the reconstructed 3D model with a **known straight-line physical separation**, enter the measurement in meters, and choose **Estimate editable room dimensions**. Review or correct the proposed width, length and height, then select **Confirm and open editable room**.
+
+The editable room uses the existing parametric editor, while the captured GLB can be toggled as a translucent, floor-aligned reference. Changes save in browser storage; use **Save to database** to persist the room and its reconstruction/calibration provenance in SQLite.
+
+**Important:** The first plane is only a candidate, not automatically the floor. Camera axes, absolute scale and the up direction are ambiguous in uncalibrated SfM. The user must select the floor and calibrate a physical distance, and may flip the suggested up direction. Incomplete or occluded surfaces can result in incorrect walls or dimensions. The editor assumes a rectangular footprint; polygonal walls, real door/window openings and furniture placement directly on nonplanar mesh surfaces remain outside Phase 6.
+
+Phase 6 needs the optional Open3D dependencies already installed for Phase 5. No paid AI API is used. The analysis job is saved to the existing local SQLite DB, with a single in-process execution worker. CUDA reconstruction and real room tests remain pending.
+
+For an optional native Open3D synthetic-room segmentation smoke test on your laptop:
+
+\`\`\`powershell
+$env:SPACE_SYNC_RUN_NATIVE_TESTS = "1"
+python -m pytest tests/test_room_understanding_native.py -q
+\`\`\`
+
+Phase 6 API:
+
+| Method | Route | Purpose |
+|---|---|---|
+| POST | \`/dense/{dense_id}/analyze\` | Queue Open3D plane candidate analysis |
+| GET | \`/dense/{dense_id}/analysis\` | Plane job status and progress |
+| GET | \`/dense/{dense_id}/planes\` | Candidate planes and support geometry |
+| POST | \`/dense/{dense_id}/layout-proposal\` | Metric room estimate from user-selected floor and reference |
+
 ## Automated tests
 
 ```powershell
@@ -162,7 +191,7 @@ Uploads: JPG, JPEG, PNG, WebP (15 MB per image), MP4/MOV/WebM (150 MB per video)
 - [x] Phase 3 — photo/video ingestion and preprocessing.
 - [x] Phase 4 — sparse SfM pipeline, camera pose estimation, job API and viewer (code integrated; native GPU acceptance test pending).
 - [x] Phase 5 — dense stereo fusion, Open3D meshing, GLB import/viewing (code integrated; real CUDA acceptance test pending).
-- [ ] Phase 6 — semantic room geometry and editable surfaces.
+- [x] Phase 6 — plane candidates, user-calibrated rectangular room proposals, editable studio and aligned scan reference (code integrated; real-room acceptance test pending).
 - [ ] Phase 7 — realistic furniture assets and advanced design tools.
 - [ ] Phase 8 — local AI-assisted layout suggestions and optimization.
 - [ ] Phase 9 — optimized background processing and robustness.
