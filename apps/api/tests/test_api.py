@@ -81,3 +81,28 @@ def test_reject_invalid_files_and_mixed_video():
 def test_reject_tiny_image():
     resp = client.post("/captures", files=[("files", ("tiny.jpg", _jpeg(120, 120), "image/jpeg"))])
     assert resp.status_code == 422
+
+
+def test_video_sampling_pipeline_with_mock_decoder(monkeypatch):
+    """Exercise extraction without relying on CI-machine video codec availability."""
+    from app import capture
+    class StubVideo:
+        def isOpened(self): return True
+        def get(self, prop):
+            if prop == cv2.CAP_PROP_FPS: return 3.0
+            if prop == cv2.CAP_PROP_FRAME_COUNT: return 9.0
+            return 0
+        def set(self, *_): return True
+        def read(self):
+            rng = np.random.default_rng(4)
+            return True, rng.integers(20, 230, (480, 640, 3), dtype=np.uint8)
+        def release(self): pass
+    monkeypatch.setattr(capture.cv2, "VideoCapture", lambda _: StubVideo())
+    response = client.post("/captures", files=[
+        ("files", ("walkthrough.mp4", b"\x00\x00\x00\x18ftypisom" + b"testdata", "video/mp4"))
+    ])
+    assert response.status_code == 201, response.text
+    data = response.json()
+    assert data["source_type"] == "video"
+    assert data["frame_count"] > 0
+    assert all(f["timestamp_seconds"] is not None for f in data["frames"])
