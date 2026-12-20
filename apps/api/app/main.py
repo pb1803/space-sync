@@ -19,13 +19,19 @@ from pydantic import BaseModel, Field
 
 from .reconstruction_jobs import any_active_for_capture, database as job_database, enqueue, get_job, latest_for_capture
 from .sfm import find_colmap
+from .dense import PRESETS, dense_dependencies_available
+from .dense_jobs import (
+    any_active_for_capture as any_dense_active_for_capture,
+    database as dense_database,
+    enqueue_dense, get_dense_job, latest_for_sparse,
+)
 
 from .capture import (
     CaptureError, IMAGE_TYPES, VIDEO_TYPES, MAX_FILES, MAX_IMAGE_BYTES,
     MAX_TOTAL_BYTES, MAX_VIDEO_BYTES, is_signature_valid, process_image, process_video,
 )
 
-app = FastAPI(title="Space Sync API", version="0.4.0")
+app = FastAPI(title="Space Sync API", version="0.5.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
@@ -73,7 +79,7 @@ def _fetch(table: Literal["rooms", "captures"], identifier: UUID) -> str:
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "version": "0.4.0"}
+    return {"status": "ok", "version": "0.5.0"}
 
 
 @app.post("/rooms", response_model=Room, status_code=201)
@@ -201,12 +207,14 @@ def get_frame(capture_id: UUID, filename: str):
 @app.delete("/captures/{capture_id}", status_code=204)
 def delete_capture(capture_id: UUID):
     _fetch("captures", capture_id)
-    if any_active_for_capture(DB_PATH, str(capture_id)):
+    if any_active_for_capture(DB_PATH, str(capture_id)) or any_dense_active_for_capture(DB_PATH, str(capture_id)):
         raise HTTPException(status_code=409, detail="Cannot delete a capture while reconstruction is running")
     with connect() as db:
         db.execute("DELETE FROM captures WHERE id = ?", (str(capture_id),))
     with job_database(DB_PATH) as db:
         db.execute("DELETE FROM reconstructions WHERE capture_id = ?", (str(capture_id),))
+    with dense_database(DB_PATH) as db:
+        db.execute("DELETE FROM dense_jobs WHERE capture_id = ?", (str(capture_id),))
     shutil.rmtree(ASSETS_ROOT / str(capture_id), ignore_errors=True)
 
 
@@ -308,3 +316,107 @@ def export_sparse_model(job_id: UUID):
         for filename in files:
             archive.write(txt_dir / filename, arcname=filename)
     return FileResponse(archive_path, media_type="application/zip", filename="space-sync-sparse-colmap.zip")
+
+
+@app.get("/dense/capabilities")
+def dense_capabilities():
+    return {
+        "colmap_installed": find_colmap() is not None,
+        "mesh_dependencies_installed": dense_dependencies_available(),
+        "cuda_required": True,
+        "recommended_preset_for_rtx3050": "low_vram",
+        "presets": {
+            name: {
+                "max_image_size": settings.image_size,
+                "geometric_consistency": settings.geometric_consistency,
+                "poisson_depth": settings.poisson_depth,
+            }
+            for name, settings in PRESETS.items()
+        },
+        "note": "GPU support must be present in the actual COLMAP build; this endpoint cannot test CUDA.",
+    }
+
+
+@app.post("/reconstructions/{job_id}/dense", status_code=202)
+def start_dense_reconstruction(
+    job_id: UUID,
+    quality: Literal["low_vram", "balanced", "detailed"] = "low_vram",
+):
+    sparse_job = _valid_job(job_id)
+    if sparse_job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Complete sparse SfM reconstruction first")
+    if find_colmap() is None:
+        raise HTTPException(status_code=503, detail="COLMAP executable is not installed")
+    if not dense_dependencies_available():
+        raise HTTPException(
+            status_code=503,
+            detail="Install optional Open3D + trimesh: pip install -r requirements-dense.txt",
+        )
+    return enqueue_dense(DB_PATH, ASSETS_ROOT, sparse_job, quality)
+
+
+@app.get("/reconstructions/{job_id}/dense")
+def latest_dense_reconstruction(job_id: UUID):
+    _valid_job(job_id)
+    record = latest_for_sparse(DB_PATH, str(job_id))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Dense reconstruction has not started")
+    return record
+
+
+def _dense_job(job_id: UUID) -> dict:
+    job = get_dense_job(DB_PATH, str(job_id))
+    if job is None:
+        raise HTTPException(status_code=404, detail="Dense job not found")
+    return job
+
+
+def _dense_result_dir(job: dict) -> Path:
+    return (
+        ASSETS_ROOT / job["capture_id"] / "reconstructions" /
+        job["sparse_id"] / "dense" / job["id"]
+    )
+
+
+@app.get("/dense/{job_id}")
+def dense_job_status(job_id: UUID):
+    return _dense_job(job_id)
+
+
+@app.get("/dense/{job_id}/metrics")
+def dense_job_metrics(job_id: UUID):
+    job = _dense_job(job_id)
+    if job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Dense reconstruction is not complete")
+    path = _dense_result_dir(job) / "metrics.json"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Dense reconstruction metrics are missing")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _dense_file(job_id: UUID, filename: str, media_type: str) -> FileResponse:
+    job = _dense_job(job_id)
+    if job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Dense reconstruction is not complete")
+    path = _dense_result_dir(job) / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Dense reconstruction asset not found")
+    return FileResponse(
+        path, media_type=media_type, filename=filename if filename != "reconstructed-room.glb" else None
+    )
+
+
+@app.get("/dense/{job_id}/mesh.glb")
+def dense_mesh_glb(job_id: UUID):
+    # Inline GLB response for Three.js GLTFLoader, not an attachment.
+    return _dense_file(job_id, "reconstructed-room.glb", "model/gltf-binary")
+
+
+@app.get("/dense/{job_id}/mesh.ply")
+def dense_mesh_ply(job_id: UUID):
+    return _dense_file(job_id, "clean-mesh.ply", "application/octet-stream")
+
+
+@app.get("/dense/{job_id}/point-cloud.ply")
+def dense_point_cloud_ply(job_id: UUID):
+    return _dense_file(job_id, "fused.ply", "application/octet-stream")
