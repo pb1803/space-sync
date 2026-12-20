@@ -1,26 +1,83 @@
-import os
-import tempfile
+import io
+
+import cv2
+import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 from app import main
 
 client = TestClient(main.app)
 
-def setup_function():
-    handle = tempfile.NamedTemporaryFile(suffix=".sqlite3", delete=False)
-    handle.close()
-    main.DB_PATH = handle.name
+
+@pytest.fixture(autouse=True)
+def isolated_data(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "test.sqlite3"))
+    monkeypatch.setattr(main, "ASSETS_ROOT", tmp_path / "uploads")
+
 
 def test_health():
-    assert client.get("/health").json() == {"status": "ok"}
+    assert client.get("/health").json()["status"] == "ok"
 
-def test_room_lifecycle():
-    created = client.post("/rooms", json={"name": "Bedroom", "width": 4, "length": 5, "height": 3})
+
+def test_room_create_update_delete():
+    data = {"name": "Bedroom", "width": 4, "length": 5, "height": 3}
+    created = client.post("/rooms", json=data)
     assert created.status_code == 201
     room = created.json()
     assert client.get(f"/rooms/{room['id']}").json() == room
     assert len(client.get("/rooms").json()) == 1
+    data["items"] = [{"id": "a", "kind": "sofa", "position": [0, 0, 0], "rotation": 0.2}]
+    updated = client.put(f"/rooms/{room['id']}", json=data)
+    assert updated.status_code == 200
+    assert len(updated.json()["items"]) == 1
     assert client.delete(f"/rooms/{room['id']}").status_code == 204
     assert client.get(f"/rooms/{room['id']}").status_code == 404
 
-def test_invalid_dimensions():
-    assert client.post("/rooms", json={"name": "Bad", "width": -1, "length": 5, "height": 3}).status_code == 422
+
+def test_invalid_room():
+    assert client.post("/rooms", json={"name": "Invalid", "width": -1, "length": 5, "height": 3}).status_code == 422
+    assert client.put("/rooms/00000000-0000-0000-0000-000000000001", json={
+        "name": "Missing", "width": 4, "length": 5, "height": 3
+    }).status_code == 404
+
+
+def _jpeg(width=640, height=480):
+    rng = np.random.default_rng(42)
+    image = rng.integers(35, 215, (height, width, 3), dtype=np.uint8)
+    ok, encoded = cv2.imencode(".jpg", image)
+    assert ok
+    return encoded.tobytes()
+
+
+def test_photo_capture_and_preview():
+    response = client.post("/captures", files=[
+        ("files", ("room1.jpg", io.BytesIO(_jpeg()), "image/jpeg")),
+        ("files", ("room2.jpg", io.BytesIO(_jpeg()), "image/jpeg")),
+    ])
+    assert response.status_code == 201, response.text
+    capture = response.json()
+    assert capture["source_type"] == "photos"
+    assert capture["frame_count"] == 2
+    assert capture["status"] == "preprocessed"
+    assert client.get(capture["frames"][0]["preview_url"]).status_code == 200
+    assert len(client.get("/captures").json()) == 1
+    assert client.get(f"/captures/{capture['id']}").status_code == 200
+    assert client.delete(f"/captures/{capture['id']}").status_code == 204
+    assert client.get(f"/captures/{capture['id']}").status_code == 404
+
+
+def test_reject_invalid_files_and_mixed_video():
+    bad = client.post("/captures", files=[("files", ("bad.jpg", b"not a jpg", "image/jpeg"))])
+    assert bad.status_code == 415
+    unsupported = client.post("/captures", files=[("files", ("data.exe", b"malware", "application/octet-stream"))])
+    assert unsupported.status_code == 415
+    mixed = client.post("/captures", files=[
+        ("files", ("clip.mp4", b"placeholder", "video/mp4")),
+        ("files", ("image.jpg", _jpeg(), "image/jpeg")),
+    ])
+    assert mixed.status_code == 422
+
+
+def test_reject_tiny_image():
+    resp = client.post("/captures", files=[("files", ("tiny.jpg", _jpeg(120, 120), "image/jpeg"))])
+    assert resp.status_code == 422
