@@ -281,6 +281,17 @@ def reconstruction_cloud(job_id: UUID):
     return FileResponse(cloud_path, media_type="application/json")
 
 
+@app.get("/reconstructions/{job_id}/ply")
+def export_sparse_ply(job_id: UUID):
+    job = _valid_job(job_id)
+    if job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Reconstruction has not completed")
+    ply_path = _result_dir(job) / "sparse.ply"
+    if not ply_path.is_file():
+        raise HTTPException(status_code=404, detail="Sparse PLY file is missing")
+    return FileResponse(ply_path, media_type="application/octet-stream", filename="space-sync-sparse.ply")
+
+
 @app.get("/reconstructions/{job_id}/export")
 def export_sparse_model(job_id: UUID):
     job = _valid_job(job_id)
@@ -288,9 +299,10 @@ def export_sparse_model(job_id: UUID):
         raise HTTPException(status_code=409, detail="Reconstruction has not completed")
     result_dir = _result_dir(job)
     txt_dir = result_dir / "model_txt"
-    files = ["cameras.txt", "images.txt", "points3D.txt"]
-    if not all((txt_dir / filename).is_file() for filename in files):
+    required_files = ["cameras.txt", "images.txt", "points3D.txt"]
+    if not all((txt_dir / filename).is_file() for filename in required_files):
         raise HTTPException(status_code=404, detail="COLMAP text model is missing")
+    files = required_files + [filename for filename in ("rigs.txt", "frames.txt") if (txt_dir / filename).is_file()]
     archive_path = result_dir / "sparse-colmap.zip"
     with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for filename in files:
