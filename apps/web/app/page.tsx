@@ -5,6 +5,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import type { Group } from "three";
 import CaptureStudio from "../components/CaptureStudio";
 import ReconstructedRoomView from "../components/ReconstructedRoomView";
+import AlignedScanOverlay from "../components/AlignedScanOverlay";
 import { INITIAL, KINDS, SIZE, COLOR, isLayout, canPlace, findPlacement, snap, snapRotation, type Layout, type Item, type Kind } from "../lib/room";
 
 const API=(process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/$/,"");
@@ -40,6 +41,7 @@ export default function Home(){
  const [mode,setMode]=useState<"translate"|"rotate">("translate");
  const [tab,setTab]=useState<"editor"|"capture">("editor");
  const [reconstructedMesh,setReconstructedMesh]=useState<string|null>(null);
+ const [showScanOverlay,setShowScanOverlay]=useState(true);
  const [notice,setNotice]=useState("");
  const [ready,setReady]=useState(false);
  const fileRef=useRef<HTMLInputElement>(null);
@@ -168,7 +170,7 @@ export default function Home(){
        onOpenMesh={(denseId)=>{setReconstructedMesh(denseId);setTab("editor");}}
        onApplyRoom={(room)=>{
          if(!isLayout(room)){setNotice("Generated room dimensions are invalid.");return;}
-         commit(room);setSelected(null);setReconstructedMesh(null);setTab("editor");
+         commit(room);setSelected(null);setReconstructedMesh(null);setShowScanOverlay(true);setTab("editor");
          setNotice("Editable room created from the scan. Verify dimensions before decorating. Use Save to database to keep it.");
        }}
      />:<>
@@ -178,6 +180,7 @@ export default function Home(){
            <button className={mode==="translate"?"active":""} onClick={()=>setMode("translate")}>Move</button>
            <button className={mode==="rotate"?"active":""} onClick={()=>setMode("rotate")}>Rotate</button>
            <button disabled={!past.length} onClick={undo}>Undo</button><button disabled={!future.length} onClick={redo}>Redo</button>
+           {layout.source&&<button className={showScanOverlay?"active":""} onClick={()=>setShowScanOverlay(v=>!v)}>{showScanOverlay?"Hide scan overlay":"Show scan overlay"}</button>}
          </div><div className="toolgroup"><span>{layout.items.length} objects</span>
            <button disabled={!selected} onClick={remove}>Delete selected</button>
            <button onClick={()=>setSelected(null)}>Deselect</button>
@@ -190,13 +193,14 @@ export default function Home(){
              <mesh receiveShadow position={[0,-.075,0]}><boxGeometry args={[layout.width,.15,layout.length]}/><meshStandardMaterial color="#e7ded3"/></mesh>
              <mesh position={[-layout.width/2,layout.height/2,0]}><boxGeometry args={[.1,layout.height,layout.length]}/><meshStandardMaterial color="#f7f5f0" transparent opacity={.65}/></mesh>
              <mesh position={[0,layout.height/2,-layout.length/2]}><boxGeometry args={[layout.width,layout.height,.1]}/><meshStandardMaterial color="#f7f5f0" transparent opacity={.65}/></mesh>
+             {layout.source&&showScanOverlay&&<AlignedScanOverlay source={layout.source}/>}
              {layout.items.map(item=><Furniture key={item.id} item={item} selected={selected===item.id} onSelect={()=>setSelected(item.id)} onCommit={transform} mode={mode}/>)}
              <OrbitControls makeDefault minDistance={2} maxDistance={35} maxPolarAngle={Math.PI/2.03}/>
            </Suspense>
          </Canvas><div className="viewport-note">Drag to orbit · Scroll to zoom · Select furniture · 25 cm snapping</div></div>
          <div className="editor-footer"><div><strong>{layout.name||"Untitled room"}</strong>
            <span className="muted"> · {layout.width} × {layout.length} × {layout.height} m</span></div>
-           <span className="muted">Collision-aware editing · Local-first</span></div>
+           <span className="muted">{layout.source?"Measured scan reference · verify fit": "Collision-aware editing · Local-first"}</span></div>
        </section>}
        <div className="bottom-row"><div><div className="eyebrow">NEXT: CAPTURE YOUR ACTUAL ROOM</div>
          <h3>Reconstruct from photos and video</h3><p className="muted">Use Room Capture to upload photos or a walkthrough and inspect extracted frames.</p></div>
