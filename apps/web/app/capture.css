@@ -23,3 +23,25 @@
 @media(max-width:600px){.sfm-head{flex-direction:column}.sfm-metrics{grid-template-columns:1fr}.sfm-viewer{height:300px}}
 
 .sfm-download-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* Phase 5 — dense mesh reconstruction and import into studio */
+.dense-panel{margin-top:26px;border-top:1px solid #e7eaf2;padding-top:25px;display:flex;flex-direction:column;gap:17px}
+.dense-actions{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap}
+.dense-actions .input-label{margin:0;min-width:250px;flex:0 1 350px}
+.dense-actions select{margin-top:7px;display:block;width:100%;background:#fff;color:#30415e;border:1px solid #dce4ef;border-radius:9px;padding:11px;font:inherit;font-size:13px}
+.dense-exports{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+.dense-exports a,.mesh-buttons a{display:inline-flex;align-items:center;justify-content:center;border:1px solid #cfdbef;background:#f4f7ff;color:#2859a9;text-decoration:none;padding:10px 13px;border-radius:9px;font-size:12px;font-weight:700}
+.dense-exports a:hover,.mesh-buttons a:hover{background:#e8effc}
+.dense-panel .sfm-help code{font-size:12px;color:#365f99;overflow-wrap:anywhere}
+.mesh-card{background:#fff;border:1px solid #e1e7f0;border-radius:17px;overflow:hidden;padding:20px;box-shadow:0 14px 50px #2234550b}
+.mesh-card-compact{box-shadow:none;border-radius:12px;padding:16px}
+.mesh-top{display:flex;justify-content:space-between;align-items:start;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+.mesh-top h3{font-size:19px;letter-spacing:-.4px;margin:9px 0 5px}
+.mesh-top p{font-size:12px;line-height:1.55;margin:0}
+.mesh-buttons{display:flex;flex-wrap:wrap;gap:8px}
+.mesh-viewport{height:480px;position:relative;overflow:hidden;border-radius:11px;border:1px solid #dce5f0;background:#e8eef7}
+.mesh-card-compact .mesh-viewport{height:360px}
+.mesh-caption{position:absolute;bottom:13px;left:13px;right:13px;background:#fffdf1e0;font-size:11px;color:#647795;border-radius:7px;padding:9px;pointer-events:none}
+.mesh-help{font-size:12px;color:#687991;line-height:1.65;border-radius:9px;background:#f4f7fc;margin-top:14px;padding:12px}
+.mesh-loading{background:#fff;border-radius:9px;padding:12px 16px;white-space:nowrap;box-shadow:0 7px 25px #00000018;font-size:13px;color:#416497}
+@media(max-width:700px){.mesh-viewport{height:340px}.mesh-card-compact .mesh-viewport{height:300px}.dense-exports a{flex:1 1 auto}}
