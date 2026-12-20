@@ -1,0 +1,5 @@
+# Optional Phase 5 dependencies: install after requirements.txt
+# CUDA-enabled COLMAP is a separate native executable, not a pip dependency.
+-r requirements.txt
+open3d>=0.19,<0.21
+trimesh>=4.5,<5
