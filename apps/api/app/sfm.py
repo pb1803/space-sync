@@ -333,6 +333,7 @@ def run_sparse_reconstruction(
 
     result = {
         "registered_images": len(poses),
+        "selected_sparse_model": models[0].name,
         "input_images": len(frame_names),
         "registration_fraction": round(len(poses) / len(frame_names), 3),
         "camera_count": len(cameras),
