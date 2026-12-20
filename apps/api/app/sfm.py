@@ -192,11 +192,11 @@ def write_sparse_ply(points_txt: Path, path: Path, total_points: int) -> None:
     """Export genuine sparse XYZ/RGB observations in a portable ASCII PLY."""
     with path.open("w", encoding="utf-8") as target:
         target.write(
-            "ply\\nformat ascii 1.0\\n"
-            "comment Sparse COLMAP feature points; arbitrary scale and orientation\\n"
-            f"element vertex {total_points}\\n"
-            "property float x\\nproperty float y\\nproperty float z\\n"
-            "property uchar red\\nproperty uchar green\\nproperty uchar blue\\nend_header\\n"
+            "ply\nformat ascii 1.0\n"
+            "comment Sparse COLMAP feature points; arbitrary scale and orientation\n"
+            f"element vertex {total_points}\n"
+            "property float x\nproperty float y\nproperty float z\n"
+            "property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n"
         )
         for line in points_txt.open("r", encoding="utf-8"):
             if not line.strip() or line.lstrip().startswith("#"):
@@ -210,7 +210,7 @@ def write_sparse_ply(points_txt: Path, path: Path, total_points: int) -> None:
             rgb = [int(v) for v in fields[4:7]]
             if any(v < 0 or v > 255 for v in rgb):
                 continue
-            target.write(" ".join([*fields[1:4], *fields[4:7]]) + "\\n")
+            target.write(" ".join([*fields[1:4], *fields[4:7]]) + "\n")
 
 
 def option_for_gpu(executable: str, command: str, use_gpu: bool) -> list[str]:
