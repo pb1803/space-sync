@@ -9,6 +9,7 @@ import json
 import math
 import os
 import random
+import sqlite3
 import shutil
 import statistics
 import subprocess
@@ -165,6 +166,53 @@ def pairwise_feature_diagnostics(image_dir: Path) -> list[dict]:
     return diagnostics
 
 
+
+def colmap_match_statistics(database_path: Path) -> dict:
+    """Read actual geometrically verified SIFT matching counts from COLMAP DB."""
+    try:
+        with sqlite3.connect(database_path) as db:
+            row = db.execute(
+                "SELECT COUNT(*), COALESCE(SUM(rows), 0) "
+                "FROM two_view_geometries WHERE rows >= 15"
+            ).fetchone()
+            total_features = db.execute(
+                "SELECT COALESCE(SUM(rows), 0) FROM keypoints"
+            ).fetchone()[0]
+        return {
+            "verified_image_pairs": int(row[0]),
+            "verified_correspondences": int(row[1]),
+            "sift_keypoints": int(total_features),
+        }
+    except sqlite3.Error:
+        # Old COLMAP versions may expose different database metadata.
+        return {"verified_image_pairs": None, "verified_correspondences": None, "sift_keypoints": None}
+
+
+def write_sparse_ply(points_txt: Path, path: Path, total_points: int) -> None:
+    """Export genuine sparse XYZ/RGB observations in a portable ASCII PLY."""
+    with path.open("w", encoding="utf-8") as target:
+        target.write(
+            "ply\\nformat ascii 1.0\\n"
+            "comment Sparse COLMAP feature points; arbitrary scale and orientation\\n"
+            f"element vertex {total_points}\\n"
+            "property float x\\nproperty float y\\nproperty float z\\n"
+            "property uchar red\\nproperty uchar green\\nproperty uchar blue\\nend_header\\n"
+        )
+        for line in points_txt.open("r", encoding="utf-8"):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            fields = line.split()
+            if len(fields) < 8:
+                continue
+            values = [float(v) for v in fields[1:4]]
+            if not all(math.isfinite(v) for v in values):
+                continue
+            rgb = [int(v) for v in fields[4:7]]
+            if any(v < 0 or v > 255 for v in rgb):
+                continue
+            target.write(" ".join([*fields[1:4], *fields[4:7]]) + "\\n")
+
+
 def option_for_gpu(executable: str, command: str, use_gpu: bool) -> list[str]:
     """Support the new and legacy COLMAP GPU option names."""
     try:
@@ -253,6 +301,7 @@ def run_sparse_reconstruction(
         "--database_path", str(database),
         *option_for_gpu(executable, "exhaustive_matcher", use_gpu),
     ])
+    match_metrics = colmap_match_statistics(database)
     progress("Estimating camera poses / triangulating sparse points", 65)
     execute_colmap(executable, "mapper", [
         "--database_path", str(database),
@@ -280,6 +329,7 @@ def run_sparse_reconstruction(
     sparse = parse_sparse_points(text_model / "points3D.txt")
     if len(poses) < 2 or sparse["total_points"] < 10:
         raise ReconstructionError("COLMAP did not generate a usable sparse reconstruction")
+    write_sparse_ply(text_model / "points3D.txt", output_dir / "sparse.ply", sparse["total_points"])
 
     result = {
         "registered_images": len(poses),
@@ -289,6 +339,7 @@ def run_sparse_reconstruction(
         "sparse_points": sparse["total_points"],
         "mean_reprojection_error_pixels": sparse["mean_reprojection_error_pixels"],
         "matched_pairs_diagnostic": diagnostic,
+        "colmap_matching": match_metrics,
         "camera_poses": poses,
         "note": "Sparse reconstruction only. Scale and room orientation are arbitrary; dimensions are not yet calibrated.",
     }
