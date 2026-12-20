@@ -8,8 +8,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r apps/api/requirements.txt
-      - run: PYTHONPATH=apps/api pytest apps/api/tests -q
+      - name: Install API dependencies
+        run: pip install -r apps/api/requirements.txt
+      - name: Run backend tests
+        run: PYTHONPATH=apps/api pytest apps/api/tests -q
   web:
     runs-on: ubuntu-latest
     defaults:
@@ -20,6 +22,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install
-      - run: npm run lint
-      - run: npm run build
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run geometry unit tests
+        run: npm run test
+      - name: Typecheck
+        run: npm run lint
+      - name: Production build
+        run: npm run build
