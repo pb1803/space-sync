@@ -49,8 +49,8 @@ The worker performs:
 2. Run OpenCV ORB adjacent-frame match diagnostics (supplementary; COLMAP uses SIFT).
 3. Run COLMAP `feature_extractor` → `exhaustive_matcher` → `mapper`.
 4. Select the largest disconnected sparse model by registered-image file size.
-5. Export selected model to COLMAP text and parse camera intrinsics, world-to-camera poses, camera centers and colored sparse points.
-6. Display up to 18,000 randomly sampled colored points and camera markers in the browser. Export the COLMAP text model ZIP.
+5. Export selected model to COLMAP text and parse camera intrinsics, world-to-camera poses, camera centers and colored sparse points. Also inspect COLMAP verified two-view geometries for SIFT match statistics.
+6. Display up to 18,000 randomly sampled colored points and camera markers in the browser. Export the full sparse point cloud as ASCII PLY and the COLMAP text model ZIP.
 
 The coordinate system has **arbitrary orientation and scale**, so the sparse cloud cannot be used as accurate room measurements. A texture/mesh is not yet produced. The in-process worker handles one job at a time, and a server restart interrupts running jobs. For production, a durable queue, authentication and private storage are required.
 
@@ -89,6 +89,7 @@ GitHub Actions runs backend tests, frontend geometry tests, TypeScript checking 
 | GET | `/reconstructions/{job_uuid}/result` | Reconstruction metrics and camera poses |
 | GET | `/reconstructions/{job_uuid}/cloud` | Sampled sparse colored point cloud |
 | GET | `/reconstructions/{job_uuid}/export` | Download COLMAP model ZIP |
+| GET | `/reconstructions/{job_uuid}/ply` | Download full sparse point cloud in PLY format |
 
 Uploads: JPG, JPEG, PNG, WebP (15 MB per image), MP4/MOV/WebM (150 MB per video), max 160 MB total. Videos must be <=10 minutes and supported by the OpenCV codec build. Frames must be >=240 px on the shorter dimension. Preview frames are downscaled to <=1280 px.
 
