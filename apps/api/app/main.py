@@ -1,37 +1,82 @@
+"""Space Sync local development API. Uploads remain on the owner's machine."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
 import json
 import os
+import shutil
 import sqlite3
 
-app = FastAPI(title="Space Sync API", version="0.2.0")
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from .capture import (
+    CaptureError, IMAGE_TYPES, VIDEO_TYPES, MAX_FILES, MAX_IMAGE_BYTES,
+    MAX_TOTAL_BYTES, MAX_VIDEO_BYTES, is_signature_valid, process_image, process_video,
+)
+
+app = FastAPI(title="Space Sync API", version="0.3.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Content-Type"],
+)
 DB_PATH = os.environ.get("SPACE_SYNC_DB", "space_sync.sqlite3")
+ASSETS_ROOT = Path(os.environ.get("SPACE_SYNC_ASSETS", "uploads"))
+
+
+class Furniture(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    kind: Literal["sofa", "table", "bed", "chair", "cabinet"]
+    position: tuple[float, float, float]
+    rotation: float = 0
+
 
 class RoomCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    width: float = Field(gt=0, le=20)
-    length: float = Field(gt=0, le=20)
-    height: float = Field(gt=0, le=20)
+    width: float = Field(ge=1, le=20)
+    length: float = Field(ge=1, le=20)
+    height: float = Field(ge=1, le=20)
+    items: list[Furniture] = Field(default_factory=list, max_length=300)
+
 
 class Room(RoomCreate):
     id: UUID
 
-def connect():
-    db = sqlite3.connect(DB_PATH)
+
+def connect() -> sqlite3.Connection:
+    db = sqlite3.connect(DB_PATH, timeout=20)
     db.execute("CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS captures (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
     return db
+
+
+def _fetch(table: Literal["rooms", "captures"], identifier: UUID) -> str:
+    with connect() as db:
+        record = db.execute(f"SELECT payload FROM {table} WHERE id = ?", (str(identifier),)).fetchone()
+    if record is None:
+        raise HTTPException(status_code=404, detail="Record not found")
+    return str(record[0])
+
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "version": "0.3.0"}
+
 
 @app.post("/rooms", response_model=Room, status_code=201)
 def create_room(data: RoomCreate):
     room = Room(id=uuid4(), **data.model_dump())
     with connect() as db:
-        db.execute("INSERT INTO rooms VALUES (?, ?)", (str(room.id), room.model_dump_json()))
+        db.execute("INSERT INTO rooms (id, payload) VALUES (?, ?)", (str(room.id), room.model_dump_json()))
     return room
+
 
 @app.get("/rooms", response_model=list[Room])
 def list_rooms():
@@ -39,17 +84,117 @@ def list_rooms():
         rows = db.execute("SELECT payload FROM rooms ORDER BY rowid DESC").fetchall()
     return [Room.model_validate_json(row[0]) for row in rows]
 
+
 @app.get("/rooms/{room_id}", response_model=Room)
 def get_room(room_id: UUID):
+    return Room.model_validate_json(_fetch("rooms", room_id))
+
+
+@app.put("/rooms/{room_id}", response_model=Room)
+def update_room(room_id: UUID, data: RoomCreate):
+    room = Room(id=room_id, **data.model_dump())
     with connect() as db:
-        row = db.execute("SELECT payload FROM rooms WHERE id = ?", (str(room_id),)).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Room not found")
-    return Room.model_validate_json(row[0])
+        updated = db.execute("UPDATE rooms SET payload = ? WHERE id = ?", (room.model_dump_json(), str(room_id)))
+        if updated.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Room not found")
+    return room
+
 
 @app.delete("/rooms/{room_id}", status_code=204)
 def delete_room(room_id: UUID):
     with connect() as db:
-        result = db.execute("DELETE FROM rooms WHERE id = ?", (str(room_id),))
-    if result.rowcount == 0:
-        raise HTTPException(status_code=404, detail="Room not found")
+        removed = db.execute("DELETE FROM rooms WHERE id = ?", (str(room_id),))
+        if removed.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Room not found")
+
+
+@app.post("/captures", status_code=201)
+async def upload_capture(files: list[UploadFile] = File(...)):
+    if not (1 <= len(files) <= MAX_FILES):
+        raise HTTPException(status_code=422, detail="Provide between 1 and 30 files")
+    suffixes = [Path(f.filename or "").suffix.lower() for f in files]
+    if any(s not in IMAGE_TYPES | VIDEO_TYPES for s in suffixes):
+        raise HTTPException(status_code=415, detail="Supported files: JPG, PNG, WebP, MP4, MOV, WebM")
+    if any(s in VIDEO_TYPES for s in suffixes) and len(files) != 1:
+        raise HTTPException(status_code=422, detail="Upload one video or a collection of photos, not both")
+    capture_id = uuid4()
+    capture_dir = ASSETS_ROOT / str(capture_id)
+    capture_dir.mkdir(parents=True, exist_ok=False)
+    total = 0
+    frames = []
+    source_names = []
+    try:
+        for index, uploaded in enumerate(files):
+            suffix = suffixes[index]
+            max_bytes = MAX_IMAGE_BYTES if suffix in IMAGE_TYPES else MAX_VIDEO_BYTES
+            target = capture_dir / f"original-{index:03d}{suffix}"
+            size = 0
+            with target.open("wb") as stream:
+                while chunk := await uploaded.read(1024 * 1024):
+                    size += len(chunk)
+                    total += len(chunk)
+                    if size > max_bytes or total > MAX_TOTAL_BYTES:
+                        raise HTTPException(status_code=413, detail="Upload exceeds file or total size limits")
+                    stream.write(chunk)
+            if size == 0 or not is_signature_valid(target, suffix):
+                raise HTTPException(status_code=415, detail=f"File {index + 1} has an invalid signature")
+            source_names.append(Path((uploaded.filename or "upload").replace("\\", "/")).name[:150])
+            if suffix in IMAGE_TYPES:
+                frames.append(process_image(target, capture_dir, f"frame-{index:03d}"))
+            else:
+                frames.extend(process_video(target, capture_dir))
+        capture = {
+            "id": str(capture_id),
+            "status": "preprocessed",
+            "source_type": "video" if suffixes[0] in VIDEO_TYPES else "photos",
+            "source_files": source_names,
+            "frame_count": len(frames),
+            "frames": [
+                {**frame, "preview_url": f"/captures/{capture_id}/frames/{frame['filename']}"}
+                for frame in frames
+            ],
+            "note": "Frames inspected and extracted; camera poses and 3D geometry not yet generated.",
+        }
+        with connect() as db:
+            db.execute("INSERT INTO captures (id, payload) VALUES (?, ?)", (str(capture_id), json.dumps(capture)))
+        return capture
+    except (CaptureError, OSError, cv2.error) as exc:
+        shutil.rmtree(capture_dir, ignore_errors=True)
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception:
+        shutil.rmtree(capture_dir, ignore_errors=True)
+        raise
+    finally:
+        for uploaded in files:
+            await uploaded.close()
+
+
+@app.get("/captures")
+def list_captures():
+    with connect() as db:
+        rows = db.execute("SELECT payload FROM captures ORDER BY rowid DESC").fetchall()
+    return [json.loads(row[0]) for row in rows]
+
+
+@app.get("/captures/{capture_id}")
+def get_capture(capture_id: UUID):
+    return json.loads(_fetch("captures", capture_id))
+
+
+@app.get("/captures/{capture_id}/frames/{filename}")
+def get_frame(capture_id: UUID, filename: str):
+    capture = json.loads(_fetch("captures", capture_id))
+    if filename not in {f["filename"] for f in capture["frames"]}:
+        raise HTTPException(status_code=404, detail="Frame not found")
+    target = ASSETS_ROOT / str(capture_id) / filename
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Frame file missing")
+    return FileResponse(target, media_type="image/jpeg")
+
+
+@app.delete("/captures/{capture_id}", status_code=204)
+def delete_capture(capture_id: UUID):
+    _fetch("captures", capture_id)
+    with connect() as db:
+        db.execute("DELETE FROM captures WHERE id = ?", (str(capture_id),))
+    shutil.rmtree(ASSETS_ROOT / str(capture_id), ignore_errors=True)
