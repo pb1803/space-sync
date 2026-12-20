@@ -6,7 +6,7 @@ const API = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace
 type Frame = {filename:string;width:number;height:number;sharpness:number;brightness:number;warnings:string[];timestamp_seconds:number|null;preview_url:string};
 type Capture = {id:string;source_type:"photos"|"video";status:string;source_files:string[];frame_count:number;frames:Frame[];note:string};
 function formatBytes(n:number) {return n<1024*1024 ? (n/1024).toFixed(0)+" KB" : (n/1024/1024).toFixed(1)+" MB";}
-export default function CaptureStudio(){
+export default function CaptureStudio({onOpenMesh}:{onOpenMesh?:(denseId:string)=>void}){
   const input=useRef<HTMLInputElement>(null);
   const xhrRef=useRef<XMLHttpRequest|null>(null);
   const [files,setFiles]=useState<File[]>([]);
@@ -112,7 +112,7 @@ export default function CaptureStudio(){
         {frame.warnings.map(w=><p className="frame-warning" key={w}>⚠ {w}</p>)}
         {!frame.warnings.length&&<p className="frame-good">Image quality checks passed</p>}
       </div>)}</div>
-      <ReconstructionPanel captureId={active.id} frameCount={active.frame_count}/>
+      <ReconstructionPanel captureId={active.id} frameCount={active.frame_count} onOpenMesh={onOpenMesh}/>
     </div>}
     {history.length>0&&<div className="capture-history"><div className="eyebrow">PREVIOUS CAPTURES</div><div className="history-list">{history.map(c=><button className={active?.id===c.id?"active":""} key={c.id} onClick={()=>setActive(c)}>{c.source_type==="video"?"Video":"Photos"} · {c.frame_count} frames <span className="muted">{c.id.slice(0,8)}</span></button>)}</div></div>}
   </section>;
