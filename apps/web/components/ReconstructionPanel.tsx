@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import SparseCloudViewer, { type SparseCloud } from "./SparseCloudViewer";
+import DenseReconstructionPanel from "./DenseReconstructionPanel";
 
 const API=(process.env.NEXT_PUBLIC_API_URL||"http://127.0.0.1:8000").replace(/\/$/,"");
 type Job = {
@@ -16,7 +17,7 @@ type Result={
   note:string;
 };
 
-export default function ReconstructionPanel({captureId,frameCount}:{captureId:string;frameCount:number}){
+export default function ReconstructionPanel({captureId,frameCount,onOpenMesh}:{captureId:string;frameCount:number;onOpenMesh?:(denseId:string)=>void}){
   const [capabilities,setCapabilities]=useState<Capabilities|null>(null);
   const [job,setJob]=useState<Job|null>(null);
   const [cloud,setCloud]=useState<SparseCloud|null>(null);
@@ -107,5 +108,6 @@ export default function ReconstructionPanel({captureId,frameCount}:{captureId:st
       </div>
       {result&&<p className="sfm-help">{result.note} Adjacent-frame ORB matches are diagnostic only; COLMAP uses SIFT matching for reconstruction.</p>}
     </>}
+    {job?.status==="completed"&&<DenseReconstructionPanel sparseJobId={job.id} onOpenMesh={onOpenMesh}/>}
   </div>;
 }
