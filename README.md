@@ -2,15 +2,16 @@
 
 **Space Sync** is a local-first interactive room editor and photo/video capture preprocessing prototype. It is designed to grow into an AI-powered 3D reconstruction and interior design platform.
 
-## Status — phases 1–4
+## Status — phases 1–5
 
 - Phase 1: Next.js/TypeScript frontend, FastAPI + SQLite backend, CI and unit tests.
 - Phase 2: React Three Fiber editor, parametric walls and floor, five placeholder furniture shapes, move/rotate gizmos, 25 cm translation snap, 15 degree rotation snap, collision and room-boundary validation, undo/redo, local auto-save, JSON import/export and optional explicit backend sync.
 - Phase 3: upload 1–30 overlapping photos **or** one video; validate extensions and file signatures; bound upload sizes; save originals locally; extract up to 24 frames, downscale previews; compute blur and brightness checks; view capture gallery and delete local captures.
 - Phase 4: COLMAP SIFT feature extraction and exhaustive matching, incremental Structure-from-Motion, registered camera poses, sparse 3D colored feature points, OpenCV adjacent-view diagnostics, SQLite-backed progress jobs, 3D sparse viewer, model ZIP export. Native COLMAP execution on the RTX 3050 still requires local hardware testing.
-- **Not implemented:** dense depth estimation, complete mesh generation, semantic room parsing, accurate room measurements, realistic furniture asset library, authentication, hosted deployment.
+- Phase 5: dense multiview stereo and GPU depth maps, COLMAP stereo fusion, Open3D point cleanup and Poisson surface meshing, PLY and GLB export, persistent job progress, 3D mesh previews in Room Capture and the 3D Studio. **RTX 3050/real-room acceptance test is still pending**; CI uses mocked native tools.
+- **Not implemented:** automatic editable room geometry, metric scale calibration, object-aware placement on reconstructed surfaces, photorealistic texture baking, realistic furniture asset library, authentication, hosted deployment.
 
-The editor starts with manual room dimensions. Uploaded captures can produce a **sparse point cloud and camera poses** when COLMAP is installed, but cannot yet produce a complete editable 3D room mesh. Room persistence uses SQLite, whereas images/videos are stored in a local folder. There is no external paid AI service.
+The editor starts with manual room dimensions. Uploaded captures can produce a **sparse point cloud and camera poses** followed by **dense depth maps, a fused cloud, and a viewable mesh** when COLMAP CUDA and Open3D are installed. Generated surfaces are viewable but not yet an editable measured room. Room persistence uses SQLite, whereas images/videos are stored in a local folder. There is no external paid AI service.
 
 ## Run for development (Windows PowerShell)
 
@@ -56,7 +57,57 @@ The coordinate system has **arbitrary orientation and scale**, so the sparse clo
 
 ### Automated validation versus native validation
 
-CI tests pose math, text-model parsing, simulated COLMAP steps, API error paths, job persistence and browser typechecks. **CI does not install or run COLMAP, CUDA or real room reconstructions**. The first real-hardware validation with an RTX 3050 belongs at the Phase 4/5 integration checkpoint.
+CI tests pose math, text-model parsing, simulated COLMAP steps, Phase 5 command orchestration and API job persistence, asset serving, error paths, and browser typechecks. **CI does not install or run COLMAP, CUDA, Open3D meshing or real room reconstructions**. The first real-hardware validation with an RTX 3050 belongs at the Phase 4/5 integration checkpoint.
+
+## Phase 5: dense reconstruction, RTX 3050
+
+Phase 5 extends Phase 4. It reuses the exact COLMAP sparse model selected during camera-pose estimation; it does not restart SfM or substitute generated room geometry.
+
+Install optional CPU-side meshing packages inside the API virtual environment:
+
+```powershell
+pip install -r requirements-dense.txt
+```
+
+COLMAP itself is a **separately installed CUDA-enabled executable** (https://colmap.github.io/). Use an RTX 3050 with current compatible NVIDIA drivers; check `nvidia-smi` and `colmap patch_match_stereo --help`. COLMAP's GPU-based PatchMatch stereo is required for Phase 5; the CPU fallback for Phase 4 feature extraction does not extend to COLMAP dense reconstruction.
+
+In Room Capture:
+
+1. Upload at least 8–25 sharp, overlapping photos of a room (or a slow video).
+2. Run Phase 4 **Start sparse reconstruction** until camera poses and sparse points appear.
+3. Run Phase 5 **Generate 3D mesh**. Default `low_vram` is tuned conservatively for RTX 3050 laptops with 4 GB VRAM. Try `balanced` only if GPU/CPU memory permits.
+4. Review extracted depth-map count, fused point count, triangle count, and view the generated mesh in the capture screen.
+5. Select **Open in 3D Studio** to inspect the GLB model in the editor workspace. Use the download links for the full dense point cloud (`.ply`), clean mesh (`.ply`), or Three.js-ready colored mesh (`.glb`).
+
+| Quality | Max depth image side | PatchMatch consistency | Open3D Poisson depth |
+|---|---:|---|---:|
+| low_vram (default) | 768 px | photometric | 7 |
+| balanced | 1024 px | geometric | 8 |
+| detailed | 1400 px | geometric | 9 |
+
+The worker runs: `image_undistorter` → `patch_match_stereo` → `stereo_fusion` → Open3D point filtering, Poisson surface reconstruction, density trimming and triangle simplification → GLB export using trimesh.
+
+**Important engineering limitations:**
+- COLMAP depth/mesh output is **relative**, not calibrated physical room dimensions. The browser normalizes the imported geometry for viewing only.
+- Poisson may close holes or create artificial surfaces in empty regions; this mesh is not necessarily watertight, clean, or faithful for every room.
+- The GLB uses per-vertex colors inferred from fused observations, **not a photorealistic texture atlas**.
+- COLMAP CUDA must be installed separately, may be sensitive to GPU VRAM, and is not exercised in CI. Real photos are essential for end-to-end quality checks.
+- Open3D Poisson runs on CPU and uses system RAM. COLMAP dense reconstruction still needs CUDA.
+- Jobs run in a single API process's bounded worker. A process restart interrupts running work and may leave stale `queued` or `running` rows. Persistent production workers, cancellation, and restart recovery are Phase 9 tasks.
+- The frontend does **not yet allow moving furniture directly onto reconstructed walls/floors**. Editable semantic room surfaces are Phase 6.
+
+### Phase 5 API
+
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/dense/capabilities` | Detect local COLMAP / Open3D dependencies |
+| POST | `/reconstructions/{sparse_id}/dense?quality=low_vram` | Queue dense GPU reconstruction |
+| GET | `/reconstructions/{sparse_id}/dense` | Latest dense job |
+| GET | `/dense/{dense_id}` | Job stage, progress and metrics |
+| GET | `/dense/{dense_id}/metrics` | Mesh and depth-map statistics |
+| GET | `/dense/{dense_id}/point-cloud.ply` | Full fused cloud |
+| GET | `/dense/{dense_id}/mesh.ply` | Cleaned triangle mesh |
+| GET | `/dense/{dense_id}/mesh.glb` | Browser-ready GLB |
 
 ## Automated tests
 
@@ -101,7 +152,7 @@ Uploads: JPG, JPEG, PNG, WebP (15 MB per image), MP4/MOV/WebM (150 MB per video)
 - [x] Phase 2 — functional manual 3D editor and local persistence.
 - [x] Phase 3 — photo/video ingestion and preprocessing.
 - [x] Phase 4 — sparse SfM pipeline, camera pose estimation, job API and viewer (code integrated; native GPU acceptance test pending).
-- [ ] Phase 5 — dense 3D point cloud and mesh reconstruction.
+- [x] Phase 5 — dense stereo fusion, Open3D meshing, GLB import/viewing (code integrated; real CUDA acceptance test pending).
 - [ ] Phase 6 — semantic room geometry and editable surfaces.
 - [ ] Phase 7 — realistic furniture assets and advanced design tools.
 - [ ] Phase 8 — local AI-assisted layout suggestions and optimization.
