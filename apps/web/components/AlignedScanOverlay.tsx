@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo } from "react";
 import { useGLTF } from "@react-three/drei";
-import { DoubleSide, Group, Material, Matrix4, Mesh } from "three";
+import { DoubleSide, Group, Material, Mesh } from "three";
+import { scanToRoomMatrix } from "../lib/scanTransform";
 import type { ScanProvenance } from "../lib/room";
 
 const API=(process.env.NEXT_PUBLIC_API_URL||"http://127.0.0.1:8000").replace(/\/$/,"");
@@ -36,18 +37,7 @@ export default function AlignedScanOverlay({source}:{source:ScanProvenance}){
       // Overlay is just a reference: it must not block furniture selections.
       mesh.raycast=()=>{};
     });
-    const origin=source.origin_xyz_colmap;
-    const x=source.width_axis_xyz;
-    const y=source.up_axis_xyz;
-    const z=source.length_axis_xyz;
-    const scale=source.meters_per_unit;
-    const projected=(axis:number[])=>-scale*axis.reduce((sum,v,i)=>sum+v*origin[i],0);
-    const alignment=new Matrix4().set(
-      scale*x[0],scale*x[1],scale*x[2],projected(x),
-      scale*y[0],scale*y[1],scale*y[2],projected(y),
-      scale*z[0],scale*z[1],scale*z[2],projected(z),
-      0,0,0,1,
-    );
+    const alignment=scanToRoomMatrix(source);
     return {object,alignment,ownedMaterials};
   },[gltf.scene,source]);
   useEffect(()=>()=>ownedMaterials.forEach(material=>material.dispose()),[ownedMaterials]);
