@@ -240,6 +240,47 @@ def option_for_gpu(executable: str, command: str, use_gpu: bool) -> list[str]:
     return []  # GPU is COLMAP's default when the executable exposes no flag.
 
 
+def compatible_extra_options(
+    executable: str, command: str, options: list[tuple[list[str], str]],
+) -> list[str]:
+    """Use documented optional SIFT settings only if COLMAP exposes them.
+
+    COLMAP 4.x and legacy builds use different option prefixes. A missing
+    optional flag must not make all scans fail. GPU mode remains validated
+    separately by option_for_gpu.
+    """
+    try:
+        result = subprocess.run(
+            [executable, command, "--help"], capture_output=True,
+            text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if result.returncode != 0:
+        return []
+    available = result.stdout + result.stderr
+    extra: list[str] = []
+    for names, value in options:
+        match = next((name for name in names if name in available), None)
+        if match is not None:
+            extra.extend([match, value])
+    return extra
+
+
+def capture_uses_single_camera(capture: dict) -> bool:
+    """Share intrinsics only when views use the same image orientation.
+
+    Mixed portrait and landscape exports must not be forced to share one
+    width/height camera model.
+    """
+    if capture.get("source_type") == "video":
+        return True
+    frames = capture.get("frames", [])
+    if not frames or any("width" not in f or "height" not in f for f in frames):
+        return False
+    return len({frame["width"] > frame["height"] for frame in frames}) == 1
+
+
 def execute_colmap(executable: str, command: str, args: list[str]) -> None:
     try:
         result = subprocess.run(
@@ -294,13 +335,21 @@ def run_sparse_reconstruction(
         "--database_path", str(database),
         "--image_path", str(images),
         "--ImageReader.camera_model", "SIMPLE_RADIAL",
-        "--ImageReader.single_camera", "1" if capture.get("source_type") == "video" else "0",
+        "--ImageReader.single_camera", "1" if capture_uses_single_camera(capture) else "0",
+        *compatible_extra_options(executable, "feature_extractor", [
+            (["--FeatureExtraction.max_image_size", "--SiftExtraction.max_image_size"], "2600"),
+            (["--SiftExtraction.max_num_features"], "16384"),
+            (["--SiftExtraction.peak_threshold"], "0.004"),
+        ]),
         *option_for_gpu(executable, "feature_extractor", use_gpu),
     ]
     execute_colmap(executable, "feature_extractor", extractor_args)
     progress("Matching photo features", 42)
     execute_colmap(executable, "exhaustive_matcher", [
         "--database_path", str(database),
+        *compatible_extra_options(executable, "exhaustive_matcher", [
+            (["--FeatureMatching.guided_matching", "--SiftMatching.guided_matching"], "1"),
+        ]),
         *option_for_gpu(executable, "exhaustive_matcher", use_gpu),
     ])
     match_metrics = colmap_match_statistics(database)
