@@ -55,17 +55,17 @@ If PyTorch reports `False`, use the official selector at https://pytorch.org/get
 Reuse the already-uploaded 12-photo capture in your local `apps/api/uploads` directory. The following is the previous example capture ID; adjust if your local ID differs:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\benchmark_da3.py --images "uploads\3af7044c-fca1-43f2-b4a1-e1a931061aee" --models small --indices 0,4,5,7 --counts 1,2,4 --resolution 392 --out da3-benchmark
+.\.venv\Scripts\python.exe scripts\benchmark_da3.py --images "uploads\3af7044c-fca1-43f2-b4a1-e1a931061aee" --models small --indices 0,4,5,7 --counts 1,2,4 --resolution 392 --export-glb --out da3-benchmark
 ```
 
 This benchmarks one geographically connected set rather than the first four arbitrary photos. The script writes:
 - `da3-benchmark/results.json`: observed inference success/failure, times, depth shapes, predicted pose shapes, CUDA peak allocated and reserved memory.
-- `da3-benchmark/small-1views-depth.jpg`, `...2views...`, `...4views...`: depth previews to compare with the actual sofa/wall/floor boundaries.
+- `da3-benchmark/small-1views-depth.jpg`, `...2views...`, `...4views...`: depth previews to compare with the actual sofa/wall/floor boundaries. With `--export-glb`, official DA3 point-cloud GLBs are also exported for visual comparison (they are *not* architectural meshes).
 
 Only after Small fits, compare Base on the exact same views:
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\benchmark_da3.py --images "uploads\3af7044c-fca1-43f2-b4a1-e1a931061aee" --models base --indices 0,4,5,7 --counts 1,2,4 --resolution 392 --out da3-base-benchmark
+.\.venv\Scripts\python.exe scripts\benchmark_da3.py --images "uploads\3af7044c-fca1-43f2-b4a1-e1a931061aee" --models base --indices 0,4,5,7 --counts 1,2,4 --resolution 392 --export-glb --out da3-base-benchmark
 ```
 
 **No performance/accuracy figures are prefilled.** These measurements must come from running the pretrained models on your laptop. Compare depth structure and estimated relative camera poses visually; runtime alone doesn't establish quality.
