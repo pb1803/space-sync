@@ -11,3 +11,11 @@ __pycache__/
 uploads/
 *.sqlite3
 *.sqlite3-journal
+
+# Local neural model benchmarks / downloaded checkpoints
+da3-benchmark/
+da3-base-benchmark/
+**/da3-benchmark/
+**/da3-base-benchmark/
+**/neural-benchmarks/
+**/hf-model-cache/
