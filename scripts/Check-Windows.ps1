@@ -66,8 +66,18 @@ if ($colmap -and (Test-Path $colmap -PathType Leaf)) {
 }
 
 if (Test-Path $VenvPython -PathType Leaf) {
-    $moduleReport = (& $VenvPython -c 'import importlib.util; print(", ".join(f"{name}={bool(importlib.util.find_spec(name))}" for name in ("fastapi","cv2","open3d","trimesh","pytest")))' 2>&1 | Out-String).Trim()
-    Show-Status "Python virtual environment" $true $moduleReport
+    # Avoid Python -c nested quotes, which Windows PowerShell may strip.
+    $installedPackages = (& $VenvPython -m pip list --format=freeze 2>&1 | Out-String)
+    $pipOk = $LASTEXITCODE -eq 0
+    $required = @("fastapi", "opencv-python", "open3d", "trimesh", "pytest")
+    $report = @()
+    $allInstalled = $pipOk
+    foreach ($package in $required) {
+        $found = $pipOk -and ($installedPackages -match "(?im)^$([regex]::Escape($package))==")
+        if (-not $found) { $allInstalled = $false }
+        $report += ("{0}={1}" -f $package, $found)
+    }
+    Show-Status "Python dependencies" $allInstalled ($report -join ", ")
 } else {
     Show-Status "Python virtual environment" $false "Install apps/api/requirements-dense.txt into .venv"
 }
