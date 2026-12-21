@@ -122,7 +122,7 @@ def assess_capture_overlap(frame_paths: list[Path]) -> dict:
         "connected_components": len(components),
         "recommendations": warnings,
         "note": (
-            "ORB+fundamental-matrix links only estimate shared visual geometry. "
+            "ORB+fundamental-matrix links are a heuristic for shared visual geometry. "
             "Even a connected graph can represent camera rotation without translation; "
             "COLMAP registration and true mesh quality must still be validated."
         ),
