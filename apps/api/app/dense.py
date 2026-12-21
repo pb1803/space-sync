@@ -308,7 +308,8 @@ def run_dense_reconstruction(
     mesh_stats = build_mesh(fused_ply, output_root, preset, progress)
     assessment = assess_dense_quality(
         mesh_stats["raw_fused_points"], mesh_stats["mesh_triangles"],
-        mesh_stats["mesh_components"], mesh_stats["largest_component_fraction"],
+        mesh_stats.get("mesh_components", 1),
+        mesh_stats.get("largest_component_fraction", 1.0),
     )
     result = {
         "quality": quality,
