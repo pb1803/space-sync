@@ -1,0 +1,8 @@
+# Optional local AI: first model run downloads the pretrained small checkpoint,
+# then uses cached weights for fully local inference. No image is sent to an API.
+-r requirements-dense.txt
+# Install a CUDA-enabled torch build from the official PyTorch selector for NVIDIA GPU use.
+torch>=2.4,<3
+transformers>=4.46,<5
+safetensors>=0.4,<1
+pillow>=10,<13
