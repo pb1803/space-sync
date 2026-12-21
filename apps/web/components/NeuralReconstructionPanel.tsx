@@ -60,7 +60,6 @@ export default function NeuralReconstructionPanel({
       const res=await fetch(API+"/neural/"+jobId,{cache:"no-store"});
       if(!res.ok)throw Error("Model job is unavailable");
       const value:Job=await res.json();
-      if(value.captureId!==captureId && !value.id)return;
       setJob(value);
     }catch{setError("Cannot reach DA3 job status on your local FastAPI server.");}
   },[captureId]);
