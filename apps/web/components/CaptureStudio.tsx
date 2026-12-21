@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ReconstructionPanel from "./ReconstructionPanel";
 import SinglePhotoPanel from "./SinglePhotoPanel";
+import OverlapReport from "./OverlapReport";
 import type { Layout } from "../lib/room";
 
 const API = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
@@ -114,6 +115,7 @@ export default function CaptureStudio({onOpenMesh,onApplyRoom}:{onOpenMesh?:(den
         {frame.warnings.map(w=><p className="frame-warning" key={w}>⚠ {w}</p>)}
         {!frame.warnings.length&&<p className="frame-good">Image quality checks passed</p>}
       </div>)}</div>
+      <OverlapReport captureId={active.id}/>
       <SinglePhotoPanel captureId={active.id} frames={active.frames}/>
       <ReconstructionPanel captureId={active.id} frameCount={active.frame_count} onOpenMesh={onOpenMesh} onApplyRoom={onApplyRoom}/>
     </div>}
