@@ -32,3 +32,32 @@ def assess_sparse_quality(input_images: int, registered_images: int, points: int
             "thresholds. Good counts cannot guarantee correct floor, walls or mesh."
         ),
     }
+
+
+def assess_dense_quality(
+    fused_points: int, mesh_triangles: int,
+    connected_components: int, largest_component_fraction: float,
+) -> dict:
+    """Conservative diagnostics: not a learned reconstruction quality metric."""
+    warnings: list[str] = []
+    if fused_points < 10000:
+        warnings.append(
+            f"Only {fused_points:,} fused 3D points. Most room surfaces may be missing."
+        )
+    if mesh_triangles < 4000:
+        warnings.append(
+            f"Only {mesh_triangles:,} mesh triangles. A detailed room is unlikely."
+        )
+    if connected_components >= 3 and largest_component_fraction < .75:
+        warnings.append(
+            "The mesh is strongly fragmented into disconnected pieces. "
+            "Review camera registration and the photo overlap report."
+        )
+    return {
+        "status": "review_needed" if warnings else "provisionally_usable",
+        "warnings": warnings,
+        "note": (
+            "These are conservative structural signals, not image-based accuracy "
+            "scores. A mathematically connected mesh may still be an incorrect room."
+        ),
+    }
