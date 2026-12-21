@@ -16,6 +16,7 @@ type Result={
   matched_pairs_diagnostic:Array<{from:string;to:string;orb_ratio_matches:number}>;
   colmap_matching:{verified_image_pairs:number|null;verified_correspondences:number|null;sift_keypoints:number|null};
   note:string;
+  quality?:{status:string;warnings:string[];note:string};
 };
 
 export default function ReconstructionPanel({captureId,frameCount,onOpenMesh,onApplyRoom}:{captureId:string;frameCount:number;onOpenMesh?:(denseId:string)=>void;onApplyRoom?:(room:Layout)=>void}){
@@ -26,10 +27,11 @@ export default function ReconstructionPanel({captureId,frameCount,onOpenMesh,onA
   const [useGPU,setUseGPU]=useState(true);
   const [error,setError]=useState("");
   const [starting,setStarting]=useState(false);
+  const [acknowledgeWeakScan,setAcknowledgeWeakScan]=useState(false);
 
   useEffect(()=>{
     let canceled=false;
-    setJob(null);setCloud(null);setResult(null);setError("");
+    setJob(null);setCloud(null);setResult(null);setError("");setAcknowledgeWeakScan(false);
     void Promise.all([
       fetch(API+"/sfm/capabilities").then(r=>r.ok?r.json():null).catch(()=>null),
       fetch(API+"/captures/"+captureId+"/reconstruction").then(r=>r.ok?r.json():null).catch(()=>null),
@@ -63,7 +65,7 @@ export default function ReconstructionPanel({captureId,frameCount,onOpenMesh,onA
   },[job?.id,job?.status]);
 
   async function start(){
-    setStarting(true);setError("");setCloud(null);setResult(null);
+    setStarting(true);setError("");setCloud(null);setResult(null);setAcknowledgeWeakScan(false);
     try{
       const response=await fetch(API+"/captures/"+captureId+"/reconstruct?use_gpu="+useGPU,{method:"POST"});
       const data=await response.json();
@@ -73,6 +75,15 @@ export default function ReconstructionPanel({captureId,frameCount,onOpenMesh,onA
     finally{setStarting(false);}
   }
 
+  const registered=job?.metrics?.registered_images??0;
+  const total=job?.metrics?.input_images??0;
+  const points=job?.metrics?.sparse_points??0;
+  const weakScan=job?.status==="completed"&&(registered<8||(total>0&&registered/total<.7)||points<3000);
+  const qualityWarnings=result?.quality?.warnings??[
+    ...(registered<8?[registered+" registered views: capture more overlapping photos from different positions."]:[]),
+    ...(total>0&&registered/total<.7?["Low camera registration rate: "+registered+" of "+total+" views."]:[]),
+    ...(points<3000?["Only "+points.toLocaleString()+" sparse points. The visible room may be highly incomplete."]:[]),
+  ];
   const active=job?.status==="queued"||job?.status==="running";
   const installed=capabilities?.colmap_installed===true;
   return <div className="sfm-panel">
@@ -109,6 +120,17 @@ export default function ReconstructionPanel({captureId,frameCount,onOpenMesh,onA
       </div>
       {result&&<p className="sfm-help">{result.note} Adjacent-frame ORB matches are diagnostic only; COLMAP uses SIFT matching for reconstruction.</p>}
     </>}
-    {job?.status==="completed"&&<DenseReconstructionPanel sparseJobId={job.id} onOpenMesh={onOpenMesh} onApplyRoom={onApplyRoom}/>}
+    {weakScan&&<div className="error-msg" role="alert">
+      <strong>Reconstruction quality needs attention.</strong>
+      <p>This sparse result is too incomplete to trust as a whole-room model. A dense mesh may contain small fragments even if processing succeeds.</p>
+      <ul>{qualityWarnings.map((warning,i)=><li key={i}>{warning}</li>)}</ul>
+      <label className="sfm-gpu">
+        <input type="checkbox" checked={acknowledgeWeakScan} onChange={e=>setAcknowledgeWeakScan(e.target.checked)}/>
+        I understand this is an incomplete scan and still want an experimental dense mesh.
+      </label>
+    </div>}
+    {job?.status==="completed"&&(!weakScan||acknowledgeWeakScan)&&
+      <DenseReconstructionPanel sparseJobId={job.id} onOpenMesh={onOpenMesh} onApplyRoom={onApplyRoom}/>}
+    {weakScan&&!acknowledgeWeakScan&&<p className="sfm-help">Dense processing is paused for this low-coverage scan. Keep this capture as diagnostic evidence, then upload a better connected photo sequence. You can override this warning for experiments.</p>}
   </div>;
 }
