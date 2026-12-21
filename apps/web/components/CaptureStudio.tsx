@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import ReconstructionPanel from "./ReconstructionPanel";
+import SinglePhotoPanel from "./SinglePhotoPanel";
 import type { Layout } from "../lib/room";
 
 const API = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
@@ -113,6 +114,7 @@ export default function CaptureStudio({onOpenMesh,onApplyRoom}:{onOpenMesh?:(den
         {frame.warnings.map(w=><p className="frame-warning" key={w}>⚠ {w}</p>)}
         {!frame.warnings.length&&<p className="frame-good">Image quality checks passed</p>}
       </div>)}</div>
+      <SinglePhotoPanel captureId={active.id} frames={active.frames}/>
       <ReconstructionPanel captureId={active.id} frameCount={active.frame_count} onOpenMesh={onOpenMesh} onApplyRoom={onApplyRoom}/>
     </div>}
     {history.length>0&&<div className="capture-history"><div className="eyebrow">PREVIOUS CAPTURES</div><div className="history-list">{history.map(c=><button className={active?.id===c.id?"active":""} key={c.id} onClick={()=>setActive(c)}>{c.source_type==="video"?"Video":"Photos"} · {c.frame_count} frames <span className="muted">{c.id.slice(0,8)}</span></button>)}</div></div>}
