@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ReconstructionPanel from "./ReconstructionPanel";
 import SinglePhotoPanel from "./SinglePhotoPanel";
 import OverlapReport from "./OverlapReport";
+import NeuralReconstructionPanel from "./NeuralReconstructionPanel";
 import type { Layout } from "../lib/room";
 
 const API = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
@@ -116,6 +117,7 @@ export default function CaptureStudio({onOpenMesh,onApplyRoom}:{onOpenMesh?:(den
         {!frame.warnings.length&&<p className="frame-good">Basic sharpness / exposure checks passed · overlap not verified</p>}
       </div>)}</div>
       <OverlapReport captureId={active.id}/>
+      <NeuralReconstructionPanel captureId={active.id} frames={active.frames} onApplyRoom={onApplyRoom}/>
       <SinglePhotoPanel captureId={active.id} frames={active.frames}/>
       <ReconstructionPanel captureId={active.id} frameCount={active.frame_count} onOpenMesh={onOpenMesh} onApplyRoom={onApplyRoom}/>
     </div>}
