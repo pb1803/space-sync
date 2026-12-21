@@ -101,8 +101,8 @@ export default function CaptureStudio({onOpenMesh,onApplyRoom}:{onOpenMesh?:(den
         {error&&<div className="error-msg" role="alert">{error}</div>}
       </div>
       <div className="capture-card guide-card"><div className="eyebrow">02 / CAPTURE GUIDE</div><h3>Better input, better reconstruction.</h3>
-        <ol><li>Walk slowly around the room, keeping walls and corners visible.</li><li>Capture each area from overlapping angles (roughly 60–80% overlap).</li><li>Turn on the lights, avoid strong reflections and motion blur.</li><li>Include floor-to-wall and wall-to-ceiling boundaries.</li><li>For photos, start with 10–25 well-spaced images. For video, a slow walkthrough works best.</li></ol>
-        <div className="guide-note">Your files remain on the machine running FastAPI. No external AI service is called.</div>
+        <ol><li>Walk slowly around the room, keeping walls and corners visible.</li><li>Capture each area from overlapping angles (roughly 60–80% overlap).</li><li>Turn on the lights, avoid strong reflections and motion blur.</li><li>Include floor-to-wall and wall-to-ceiling boundaries.</li><li>For actual 3D, start with 20–30 sequential, overlapping images from different camera positions. A single image can only create a 2.5D AI view.</li></ol>
+        <div className="guide-note">Photos are processed on your local FastAPI machine. Optional single-photo AI downloads model weights once, then runs locally.</div>
       </div>
     </div>
     {active&&<div className="capture-results">
@@ -113,7 +113,7 @@ export default function CaptureStudio({onOpenMesh,onApplyRoom}:{onOpenMesh?:(den
         <div className="frame-meta"><strong>Frame {i+1}</strong>{frame.timestamp_seconds!==null&&<span>{frame.timestamp_seconds}s</span>}</div>
         <div className="frame-details">{frame.width}×{frame.height} · Sharpness {Math.round(frame.sharpness)}</div>
         {frame.warnings.map(w=><p className="frame-warning" key={w}>⚠ {w}</p>)}
-        {!frame.warnings.length&&<p className="frame-good">Image quality checks passed</p>}
+        {!frame.warnings.length&&<p className="frame-good">Basic sharpness / exposure checks passed · overlap not verified</p>}
       </div>)}</div>
       <OverlapReport captureId={active.id}/>
       <SinglePhotoPanel captureId={active.id} frames={active.frames}/>
