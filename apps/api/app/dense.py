@@ -18,6 +18,7 @@ import re
 import numpy as np
 
 from .sfm import ReconstructionError, execute_colmap, find_colmap
+from .quality import assess_dense_quality
 
 Quality = Literal["low_vram", "balanced", "detailed"]
 
@@ -179,6 +180,10 @@ def build_mesh(
         )
     if len(mesh.triangles) < 20:
         raise ReconstructionError("Mesh became empty after density trimming and cleanup")
+    labels, counts, _ = mesh.cluster_connected_triangles()
+    component_count = len(counts)
+    largest_ratio = (max(int(count) for count in counts) / len(mesh.triangles)
+                     if component_count else 0.0)
     mesh.compute_vertex_normals()
 
     progress("Exporting colored PLY and browser-ready GLB", 94)
@@ -209,6 +214,8 @@ def build_mesh(
         "filtered_points": retained,
         "mesh_vertices": int(len(vertices)),
         "mesh_triangles": int(len(triangles)),
+        "mesh_components": component_count,
+        "largest_component_fraction": round(largest_ratio, 4),
         "glb_bytes": int(glb_path.stat().st_size),
         "bounds_colmap_units": bounds.tolist(),
         "surface_method": "Open3D Poisson",
@@ -299,8 +306,13 @@ def run_dense_reconstruction(
         raise ReconstructionError("COLMAP did not generate a usable dense fused point cloud")
 
     mesh_stats = build_mesh(fused_ply, output_root, preset, progress)
+    assessment = assess_dense_quality(
+        mesh_stats["raw_fused_points"], mesh_stats["mesh_triangles"],
+        mesh_stats["mesh_components"], mesh_stats["largest_component_fraction"],
+    )
     result = {
         "quality": quality,
+        "mesh_assessment": assessment,
         "image_max_size": preset.image_size,
         "depth_maps": depth_count,
         "geometric_consistency": preset.geometric_consistency,
