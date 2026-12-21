@@ -635,10 +635,12 @@ def neural_capabilities():
 @app.post("/captures/{capture_id}/neural", status_code=202)
 def start_neural_reconstruction(
     capture_id: UUID, model: Literal["small", "base"] = "small",
-    resolution: Literal[336, 392, 448] = 392,
+    resolution: int = 392,
     indices: str = "0,1,2,3",
 ):
     capture = json.loads(_fetch("captures", capture_id))
+    if resolution not in (336, 392, 448):
+        raise HTTPException(status_code=422, detail="Resolution must be 336, 392 or 448")
     try:
         selected = [int(x.strip()) for x in indices.split(",")]
     except ValueError as exc:
