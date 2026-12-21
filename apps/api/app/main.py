@@ -31,6 +31,7 @@ from .room_analysis_jobs import (
 )
 from .room_understanding import RoomUnderstandingError, propose_editable_room
 from .single_view import inference_available, MODEL_ID, NOTE as SINGLE_VIEW_NOTE
+from .overlap import cached_overlap
 from .single_view_jobs import (
     active_for_capture as active_single_view, connect as single_view_connect,
     get_job as get_single_view_job, latest as latest_single_view, queue as queue_single_view,
@@ -533,6 +534,15 @@ def room_layout_proposal(job_id: UUID, payload: LayoutCalibrationRequest):
         }
         return result
     except (RoomUnderstandingError, ValueError, FloatingPointError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/captures/{capture_id}/overlap-report")
+async def capture_overlap_report(capture_id: UUID):
+    capture = json.loads(_fetch("captures", capture_id))
+    try:
+        return await run_in_threadpool(cached_overlap, capture, ASSETS_ROOT)
+    except (CaptureError, OSError, cv2.error) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
