@@ -32,6 +32,12 @@ from .room_analysis_jobs import (
 from .room_understanding import RoomUnderstandingError, propose_editable_room
 from .single_view import inference_available, MODEL_ID, NOTE as SINGLE_VIEW_NOTE
 from .overlap import cached_overlap
+from .neural_geometry import MODEL_IDS, MAX_INTERACTIVE_VIEWS, model_available
+from .neural_jobs import (
+    database as neural_database, get_job as get_neural_job, latest_job as latest_neural,
+    active_for_capture as active_neural, enqueue as enqueue_neural,
+    job_dir as neural_job_dir, enqueue_analysis as enqueue_neural_analysis,
+)
 from .single_view_jobs import (
     active_for_capture as active_single_view, connect as single_view_connect,
     get_job as get_single_view_job, latest as latest_single_view, queue as queue_single_view,
@@ -43,7 +49,7 @@ from .capture import (
     MAX_TOTAL_BYTES, MAX_VIDEO_BYTES, is_signature_valid, process_image, process_video,
 )
 
-app = FastAPI(title="Space Sync API", version="0.6.0")
+app = FastAPI(title="Space Sync API", version="0.7.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
@@ -71,6 +77,7 @@ class ScanProvenance(BaseModel):
     width_axis_xyz: tuple[float, float, float]
     up_axis_xyz: tuple[float, float, float]
     length_axis_xyz: tuple[float, float, float]
+    model_kind: Literal["dense", "neural"] = "dense"
 
 
 class RoomCreate(BaseModel):
@@ -103,7 +110,7 @@ def _fetch(table: Literal["rooms", "captures"], identifier: UUID) -> str:
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "version": "0.6.0"}
+    return {"status": "ok", "version": "0.7.0"}
 
 
 @app.post("/rooms", response_model=Room, status_code=201)
@@ -236,6 +243,7 @@ def delete_capture(capture_id: UUID):
         or any_dense_active_for_capture(DB_PATH, str(capture_id))
         or any_analysis_active_for_capture(DB_PATH, str(capture_id))
         or active_single_view(DB_PATH, str(capture_id))
+        or active_neural(DB_PATH, str(capture_id))
     ):
         raise HTTPException(status_code=409, detail="Cannot delete a capture while reconstruction is running")
     with connect() as db:
@@ -248,6 +256,8 @@ def delete_capture(capture_id: UUID):
         db.execute("DELETE FROM room_analyses WHERE capture_id = ?", (str(capture_id),))
     with single_view_connect(DB_PATH) as db:
         db.execute("DELETE FROM single_view_jobs WHERE capture_id = ?", (str(capture_id),))
+    with neural_database(DB_PATH) as db:
+        db.execute("DELETE FROM neural_jobs WHERE capture_id=?", (str(capture_id),))
     shutil.rmtree(ASSETS_ROOT / str(capture_id), ignore_errors=True)
 
 
@@ -607,3 +617,159 @@ def single_view_mesh(job_id: UUID):
 @app.get("/single-view/{job_id}/depth-preview.jpg")
 def single_view_depth_preview(job_id: UUID):
     return _single_view_asset(job_id, "depth-preview.jpg", "image/jpeg")
+
+
+@app.get("/neural/capabilities")
+def neural_capabilities():
+    return {
+        "available": model_available(),
+        "models": MODEL_IDS,
+        "recommended": "small",
+        "max_interactive_views": MAX_INTERACTIVE_VIEWS,
+        "supported_resolutions": [336, 392, 448],
+        "device_policy": "CUDA when installed; otherwise CPU",
+        "limitations": "Unmeasured 3D estimates; a measured reference and floor selection are required for an editable room.",
+    }
+
+
+@app.post("/captures/{capture_id}/neural", status_code=202)
+def start_neural_reconstruction(
+    capture_id: UUID, model: Literal["small", "base"] = "small",
+    resolution: Literal[336, 392, 448] = 392,
+    indices: str = "0,1,2,3",
+):
+    capture = json.loads(_fetch("captures", capture_id))
+    try:
+        selected = [int(x.strip()) for x in indices.split(",")]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Provide comma-separated frame indices, for example 0,1,2,3") from exc
+    if not (1 <= len(selected) <= MAX_INTERACTIVE_VIEWS) or len(set(selected)) != len(selected):
+        raise HTTPException(status_code=422, detail=f"Select 1–{MAX_INTERACTIVE_VIEWS} distinct frames")
+    if any(i < 0 or i >= capture["frame_count"] for i in selected):
+        raise HTTPException(status_code=422, detail="One or more selected frame indices are not part of the capture")
+    if not model_available():
+        raise HTTPException(
+            status_code=503,
+            detail="DA3 not installed. See docs/hybrid-neural-pipeline.md for official local installation.",
+        )
+    return enqueue_neural(DB_PATH, ASSETS_ROOT, capture, model, resolution, selected)
+
+
+@app.get("/captures/{capture_id}/neural")
+def latest_neural_reconstruction(capture_id: UUID):
+    _fetch("captures", capture_id)
+    record = latest_neural(DB_PATH, str(capture_id))
+    if record is None:
+        raise HTTPException(status_code=404, detail="No DA3 reconstruction has started")
+    return record
+
+
+def _neural_job(job_id: UUID) -> dict:
+    record = get_neural_job(DB_PATH, str(job_id))
+    if record is None:
+        raise HTTPException(status_code=404, detail="Neural reconstruction not found")
+    return record
+
+
+@app.get("/neural/{job_id}")
+def neural_reconstruction_status(job_id: UUID):
+    return _neural_job(job_id)
+
+
+def _neural_file(job_id: UUID, filename: str, media_type: str):
+    record = _neural_job(job_id)
+    if record["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Neural reconstruction is not complete")
+    path = neural_job_dir(ASSETS_ROOT, record) / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Neural model output is missing")
+    return FileResponse(path, media_type=media_type)
+
+
+@app.get("/neural/{job_id}/mesh.glb")
+def neural_observed_surfaces(job_id: UUID):
+    return _neural_file(job_id, "observed-surfaces.glb", "model/gltf-binary")
+
+
+@app.get("/neural/{job_id}/point-cloud.ply")
+def neural_point_cloud(job_id: UUID):
+    return _neural_file(job_id, "predicted-cloud.ply", "application/octet-stream")
+
+
+@app.get("/neural/{job_id}/metrics")
+def neural_metrics(job_id: UUID):
+    record = _neural_job(job_id)
+    if record["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Neural reconstruction is incomplete")
+    return record["metrics"]
+
+
+@app.post("/neural/{job_id}/analyze", status_code=202)
+def analyze_neural_room(job_id: UUID):
+    job = _neural_job(job_id)
+    if job["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Finish neural reconstruction before plane analysis")
+    if not dense_dependencies_available():
+        raise HTTPException(status_code=503, detail="Install Open3D for geometric room analysis")
+    return enqueue_neural_analysis(DB_PATH, ASSETS_ROOT, str(job_id))
+
+
+@app.get("/neural/{job_id}/analysis")
+def neural_analysis_status(job_id: UUID):
+    record = _neural_job(job_id)
+    state = record.get("analysis_status", "not_started")
+    if state == "not_started":
+        raise HTTPException(status_code=404, detail="No plane analysis has started")
+    return {
+        "id": str(job_id), "status": state,
+        "stage": record.get("analysis_stage", ""),
+        "progress": record.get("analysis_progress", 0),
+        "error": record.get("analysis_error"),
+        "plane_count": record.get("plane_count"),
+    }
+
+
+def _read_neural_analysis(job_id: UUID) -> dict:
+    record = _neural_job(job_id)
+    if record.get("analysis_status") != "completed":
+        raise HTTPException(status_code=409, detail="Plane analysis is incomplete")
+    path = neural_job_dir(ASSETS_ROOT, record) / "room-analysis.json"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Neural room-analysis file not found")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@app.get("/neural/{job_id}/planes")
+def neural_candidate_planes(job_id: UUID):
+    result = _read_neural_analysis(job_id)
+    return {"planes": result["planes"], "source": result["source"],
+            "total_source_points": result["total_source_points"],
+            "note": result["note"], "status":"ready_for_floor_selection"}
+
+
+@app.post("/neural/{job_id}/layout-proposal")
+def neural_layout_proposal(job_id: UUID, payload: LayoutCalibrationRequest):
+    analysis = _read_neural_analysis(job_id)
+    try:
+        proposed = propose_editable_room(
+            analysis, payload.floor_plane_id,
+            list(payload.point_a), list(payload.point_b),
+            payload.known_distance_m, payload.flip_up,
+        )
+    except (RoomUnderstandingError, ValueError, FloatingPointError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    proposed["proposal"]["source"] = {
+        "dense_id": str(job_id),
+        "model_kind": "neural",
+        "floor_plane_id": payload.floor_plane_id,
+        "meters_per_unit": proposed["calibration"]["meters_per_colmap_unit"],
+        "measured_distance_m": payload.known_distance_m,
+        "origin_xyz_colmap": proposed["room_basis"]["origin_xyz_colmap"],
+        "width_axis_xyz": proposed["room_basis"]["width_axis"],
+        "up_axis_xyz": proposed["room_basis"]["up"],
+        "length_axis_xyz": proposed["room_basis"]["length_axis"],
+    }
+    proposed["warnings"].append(
+        "Neural geometry is estimated, not measured. Check every wall position and room dimension before use."
+    )
+    return proposed
