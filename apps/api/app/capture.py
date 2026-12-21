@@ -40,10 +40,15 @@ def _prepare_frame(frame: np.ndarray, folder: Path, name: str, timestamp: float 
     height, width = frame.shape[:2]
     if min(height, width) < 240 or max(height, width) > 12000:
         raise CaptureError("Image resolution must be between 240 and 12000 pixels per dimension")
-    scale = min(1.0, 1280 / max(height, width))
-    if scale < 1:
-        frame = cv2.resize(frame, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA)
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    # Keep finer features for SIFT and multi-view geometry; gallery previews are
+    # separate files. The original upload remains stored unchanged.
+    reconstruction_scale = min(1.0, 2560 / max(height, width))
+    reconstruction_frame = (
+        cv2.resize(frame, (round(width * reconstruction_scale), round(height * reconstruction_scale)),
+                   interpolation=cv2.INTER_AREA)
+        if reconstruction_scale < 1 else frame
+    )
+    gray = cv2.cvtColor(reconstruction_frame, cv2.COLOR_BGR2GRAY)
     sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
     brightness = float(gray.mean())
     warnings = []
@@ -53,11 +58,27 @@ def _prepare_frame(frame: np.ndarray, folder: Path, name: str, timestamp: float 
         warnings.append("Too dark; increase lighting")
     if brightness > 220:
         warnings.append("Possibly overexposed; reduce glare")
-    preview_name = name + ".jpg"
-    if not cv2.imwrite(str(folder / preview_name), frame, [cv2.IMWRITE_JPEG_QUALITY, 84]):
-        raise CaptureError("Unable to save preview")
+    # SFM input and gallery preview intentionally have different resolutions.
+    reconstruction_filename = name + ".jpg"
+    if not cv2.imwrite(str(folder / reconstruction_filename), reconstruction_frame,
+                       [cv2.IMWRITE_JPEG_QUALITY, 93]):
+        raise CaptureError("Unable to save reconstruction frame")
+    preview_filename = name + "-preview.jpg"
+    preview_scale = min(1.0, 960 / max(reconstruction_frame.shape[:2]))
+    preview = (
+        cv2.resize(reconstruction_frame,
+                   (round(reconstruction_frame.shape[1] * preview_scale),
+                    round(reconstruction_frame.shape[0] * preview_scale)),
+                   interpolation=cv2.INTER_AREA)
+        if preview_scale < 1 else reconstruction_frame
+    )
+    if not cv2.imwrite(str(folder / preview_filename), preview,
+                       [cv2.IMWRITE_JPEG_QUALITY, 80]):
+        raise CaptureError("Unable to save frame gallery preview")
+
     return {
-        "filename": preview_name,
+        "filename": reconstruction_filename,
+        "preview_filename": preview_filename,
         "width": int(width),
         "height": int(height),
         "sharpness": round(sharpness, 1),
