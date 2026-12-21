@@ -30,6 +30,11 @@ from .room_analysis_jobs import (
     analysis_path, database as analysis_database, enqueue_analysis, latest_analysis,
 )
 from .room_understanding import RoomUnderstandingError, propose_editable_room
+from .single_view import inference_available, MODEL_ID, NOTE as SINGLE_VIEW_NOTE
+from .single_view_jobs import (
+    active_for_capture as active_single_view, connect as single_view_connect,
+    get_job as get_single_view_job, latest as latest_single_view, queue as queue_single_view,
+)
 
 
 from .capture import (
@@ -229,6 +234,7 @@ def delete_capture(capture_id: UUID):
         any_active_for_capture(DB_PATH, str(capture_id))
         or any_dense_active_for_capture(DB_PATH, str(capture_id))
         or any_analysis_active_for_capture(DB_PATH, str(capture_id))
+        or active_single_view(DB_PATH, str(capture_id))
     ):
         raise HTTPException(status_code=409, detail="Cannot delete a capture while reconstruction is running")
     with connect() as db:
@@ -239,6 +245,8 @@ def delete_capture(capture_id: UUID):
         db.execute("DELETE FROM dense_jobs WHERE capture_id = ?", (str(capture_id),))
     with analysis_database(DB_PATH) as db:
         db.execute("DELETE FROM room_analyses WHERE capture_id = ?", (str(capture_id),))
+    with single_view_connect(DB_PATH) as db:
+        db.execute("DELETE FROM single_view_jobs WHERE capture_id = ?", (str(capture_id),))
     shutil.rmtree(ASSETS_ROOT / str(capture_id), ignore_errors=True)
 
 
@@ -526,3 +534,66 @@ def room_layout_proposal(job_id: UUID, payload: LayoutCalibrationRequest):
         return result
     except (RoomUnderstandingError, ValueError, FloatingPointError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/single-view/capabilities")
+def single_view_capabilities():
+    return {
+        "available": inference_available(),
+        "model": MODEL_ID,
+        "mode": "single_photo_relief",
+        "first_run_download": True,
+        "note": SINGLE_VIEW_NOTE,
+    }
+
+
+@app.post("/captures/{capture_id}/single-view", status_code=202)
+def start_single_view(capture_id: UUID, frame_index: int = 0):
+    capture = json.loads(_fetch("captures", capture_id))
+    if frame_index < 0 or frame_index >= capture["frame_count"]:
+        raise HTTPException(status_code=422, detail="Select a valid uploaded photograph/frame")
+    if not inference_available():
+        raise HTTPException(
+            status_code=503,
+            detail="Install optional local AI packages: pip install -r requirements-inference.txt",
+        )
+    return queue_single_view(DB_PATH, ASSETS_ROOT, capture, frame_index)
+
+
+@app.get("/captures/{capture_id}/single-view")
+def capture_single_view(capture_id: UUID, frame_index: int = 0):
+    _fetch("captures", capture_id)
+    result = latest_single_view(DB_PATH, str(capture_id), frame_index)
+    if result is None:
+        raise HTTPException(status_code=404, detail="No single-photo model for this frame")
+    return result
+
+
+@app.get("/single-view/{job_id}")
+def single_view_status(job_id: UUID):
+    result = get_single_view_job(DB_PATH, str(job_id))
+    if result is None:
+        raise HTTPException(status_code=404, detail="Single-photo job not found")
+    return result
+
+
+def _single_view_asset(job_id: UUID, filename: str, media_type: str):
+    result = get_single_view_job(DB_PATH, str(job_id))
+    if result is None:
+        raise HTTPException(status_code=404, detail="Single-photo job not found")
+    if result["status"] != "completed":
+        raise HTTPException(status_code=409, detail="Single-photo model is not ready")
+    path = ASSETS_ROOT / result["capture_id"] / "single-view" / str(job_id) / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Model asset is missing")
+    return FileResponse(path, media_type=media_type)
+
+
+@app.get("/single-view/{job_id}/mesh.glb")
+def single_view_mesh(job_id: UUID):
+    return _single_view_asset(job_id, "view-relief.glb", "model/gltf-binary")
+
+
+@app.get("/single-view/{job_id}/depth-preview.jpg")
+def single_view_depth_preview(job_id: UUID):
+    return _single_view_asset(job_id, "depth-preview.jpg", "image/jpeg")
