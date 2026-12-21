@@ -124,6 +124,7 @@ def main():
     parser.add_argument("--models",default="small",help="small,base or small,base")
     parser.add_argument("--counts",default="1,2,4,6",help="Comma-separated counts, no more than 8 on 6GB GPU")
     parser.add_argument("--resolution",type=int,default=392,choices=[280,336,392,448,504])
+    parser.add_argument("--indices",default="",help="Optional zero-based photo indices, e.g. 0,4,5,7 for one connected viewpoint group")
     parser.add_argument("--out",type=Path,default=Path("da3-benchmark"))
     args=parser.parse_args()
     models=[x.strip().lower() for x in args.models.split(",")]
@@ -131,6 +132,14 @@ def main():
     if not counts or min(counts)<1 or max(counts)>8:
         parser.error("Counts must be between 1 and 8; start with 1,2,4 on 6GB GPUs.")
     photos=selected_images(args.images)
+    if args.indices:
+        try:
+            indices=[int(x.strip()) for x in args.indices.split(",")]
+        except ValueError:
+            parser.error("--indices must contain comma-separated integers")
+        if len(set(indices))!=len(indices) or any(i<0 or i>=len(photos) for i in indices):
+            parser.error("--indices contains a repeated or out-of-range frame")
+        photos=[photos[i] for i in indices]
     results=run_benchmark(photos,models,counts,args.out,args.resolution)
     print("Saved",args.out/"results.json")
     for row in results:
