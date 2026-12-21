@@ -10,6 +10,9 @@ type Metrics = {
   depth_maps:number; raw_fused_points:number; filtered_points:number;
   mesh_vertices:number; mesh_triangles:number; glb_bytes:number;
   quality:Quality; image_max_size:number; note:string;
+  mesh_components?:number;
+  largest_component_fraction?:number;
+  mesh_assessment?:{status:string;warnings:string[];note:string};
 };
 type DenseJob = {
   id:string; sparse_id:string; capture_id:string; quality:Quality;
@@ -117,7 +120,13 @@ export default function DenseReconstructionPanel({
         <div><strong>{job.metrics.raw_fused_points.toLocaleString()}</strong><span>Fused 3D points</span></div>
         <div><strong>{job.metrics.mesh_triangles.toLocaleString()}</strong><span>Mesh triangles</span></div>
       </div>
-      <div className="dense-exports">
+      {job.metrics.mesh_assessment?.status==="review_needed"&&
+        <div className="error-msg" role="alert">
+          <strong>Generated mesh may be incomplete.</strong>
+          {job.metrics.mesh_assessment.warnings.map((warning,i)=><p key={i}>{warning}</p>)}
+          <p>Processing completed, but these structural checks do not certify that the model accurately represents your room.</p>
+        </div>}
+            <div className="dense-exports">
         <a href={url("point-cloud.ply")} download="fused.ply">Download dense cloud PLY</a>
         <a href={url("mesh.ply")} download="clean-mesh.ply">Download mesh PLY</a>
         <a href={url("mesh.glb")} download="reconstructed-room.glb">Download GLB</a>
