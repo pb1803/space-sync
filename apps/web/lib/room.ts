@@ -2,6 +2,7 @@ export type Kind = "sofa" | "table" | "bed" | "chair" | "cabinet";
 export type Item = { id: string; kind: Kind; position: [number, number, number]; rotation: number };
 export type ScanProvenance = {
   dense_id:string;floor_plane_id:number;meters_per_unit:number;measured_distance_m:number;
+  model_kind?:"dense"|"neural";
   origin_xyz_colmap:[number,number,number];
   width_axis_xyz:[number,number,number];
   up_axis_xyz:[number,number,number];
@@ -26,6 +27,7 @@ export function isLayout(v:unknown): v is Layout {
   const x=v as Layout;
   const source=x.source;
   const validSource=source==null||(
+    (source.model_kind===undefined||source.model_kind==="dense"||source.model_kind==="neural") &&
     typeof source.dense_id==="string" &&
     Number.isInteger(source.floor_plane_id) && source.floor_plane_id>=0 &&
     Number.isFinite(source.meters_per_unit) && source.meters_per_unit>0 &&
