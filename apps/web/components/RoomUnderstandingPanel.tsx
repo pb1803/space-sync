@@ -92,7 +92,7 @@ export default function RoomUnderstandingPanel({
         progress:data.analysis_progress,error:data.analysis_error,plane_count:data.plane_count,
       }:data as AnalysisJob);
       if(force){setPlanes([]);setFloorId(null);setPoints([]);}
-      if(data.status==="completed")void loadPlanes();
+      if((modelKind==="neural"?data.analysis_status:data.status)==="completed")void loadPlanes();
     }catch(e){setError(e instanceof Error?e.message:"Could not start plane analysis");}
     finally{setPending(false);}
   }
