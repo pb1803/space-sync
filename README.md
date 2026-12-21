@@ -15,6 +15,14 @@
 
 The editor starts with manual room dimensions. Uploaded captures can produce a **sparse point cloud and camera poses** followed by **dense depth maps, a fused cloud, and a viewable mesh** when COLMAP CUDA and Open3D are installed. A user-confirmed, physically calibrated scan can now generate an **estimated editable rectangular room** with a translucent aligned mesh reference. This is not direct manipulation of the reconstructed triangle mesh; users must review and correct geometry. Room persistence uses SQLite, whereas images/videos are stored in a local folder. There is no external paid AI service.
 
+## Hybrid Neural Reconstruction (Depth Anything 3)
+
+The new **Hybrid Engine** path is integrated into Room Capture. It predicts local DA3 Small/Base depth and camera poses, triangulates actual visible surface patches into colored GLB geometry, produces a point-cloud PLY, and reuses user-confirmed floor/metric calibration to create an editable rectangular room with a scan overlay.
+
+**Stages implemented in code:** reproducible Small/Base benchmark runner; multi-view neural scene preview (one aligned batch, up to six views); user-guided planar room extraction; editable room + source provenance. **Still unverified on the RTX 3050:** actual DA3 model loading, inference memory, quality and realistic room fidelity. Up to six jointly processed views are supported; complete 12–30-frame global stitching is still future research. Our OpenCV overlap analysis found disconnected groups in the 12 sample photographs, which is one reason earlier COLMAP reconstruction was incomplete.
+
+Read **[the hybrid engine and benchmark guide](docs/hybrid-neural-pipeline.md)** before testing. The official public DA3 Small/Base checkpoints are used locally; no paid cloud inference API is required.
+
 ## Reconstruction Engine v2: Photo-to-3D quality work
 
 **After a real-room test registered only 7/12 cameras (1,587 sparse points), the reconstruction was correctly classified as incomplete.** CI passing alone cannot certify model quality.
