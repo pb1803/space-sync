@@ -29,11 +29,12 @@ type LayoutProposal = {
 };
 
 export default function RoomUnderstandingPanel({
-  denseId,onApplyRoom,
+  denseId,onApplyRoom,modelKind="dense",
 }:{
-  denseId:string;onApplyRoom?:(room:Layout)=>void;
+  denseId:string;onApplyRoom?:(room:Layout)=>void;modelKind?:"dense"|"neural";
 }){
   const [job,setJob]=useState<AnalysisJob|null>(null);
+  const pathBase=API+"/"+modelKind+"/"+denseId;
   const [planes,setPlanes]=useState<RoomPlane[]>([]);
   const [floorId,setFloorId]=useState<number|null>(null);
   const [points,setPoints]=useState<Point3[]>([]);
@@ -47,23 +48,23 @@ export default function RoomUnderstandingPanel({
 
   const loadPlanes=useCallback(async()=>{
     try{
-      const r=await fetch(API+"/dense/"+denseId+"/planes",{cache:"no-store"});
+      const r=await fetch(pathBase+"/planes",{cache:"no-store"});
       if(!r.ok)throw Error("Plane candidates are unavailable");
       const result:PlaneResult=await r.json();
       setPlanes(result.planes);
     }catch(e){setError(e instanceof Error?e.message:"Could not read candidate planes");}
-  },[denseId]);
+  },[denseId,pathBase]);
 
   useEffect(()=>{
     let cancelled=false;
     setJob(null);setPlanes([]);setFloorId(null);setPoints([]);setProposal(null);
     setEdited(null);setError("");setApplied(false);
-    void fetch(API+"/dense/"+denseId+"/analysis",{cache:"no-store"})
+    void fetch(pathBase+"/analysis",{cache:"no-store"})
       .then(r=>r.ok?r.json():null).then((previous:AnalysisJob|null)=>{
         if(!cancelled&&previous){setJob(previous);if(previous.status==="completed")void loadPlanes();}
       }).catch(()=>{});
     return ()=>{cancelled=true;};
-  },[denseId,loadPlanes]);
+  },[denseId,pathBase,loadPlanes]);
 
   useEffect(()=>{
     if(!job||!["queued","running"].includes(job.status))return;
@@ -74,7 +75,7 @@ export default function RoomUnderstandingPanel({
         .catch(()=>setError("Cannot read room-analysis job status."));
     },2000);
     return ()=>clearInterval(timer);
-  },[denseId,job?.status,job?.id]);
+  },[denseId,pathBase,job?.status,job?.id]);
 
   useEffect(()=>{
     if(job?.status==="completed"&&planes.length===0)void loadPlanes();
@@ -83,10 +84,13 @@ export default function RoomUnderstandingPanel({
   async function startAnalysis(force=false){
     setPending(true);setError("");setProposal(null);setEdited(null);setApplied(false);
     try{
-      const r=await fetch(API+"/dense/"+denseId+"/analyze?force="+force,{method:"POST"});
+      const r=await fetch(pathBase+"/analyze"+(modelKind==="dense"?"?force="+force:""),{method:"POST"});
       const data=await r.json();
       if(!r.ok)throw Error(data?.detail||"Plane analysis could not be started");
-      setJob(data as AnalysisJob);
+      setJob(modelKind==="neural"?{
+        id:data.id,status:data.analysis_status,stage:data.analysis_stage,
+        progress:data.analysis_progress,error:data.analysis_error,plane_count:data.plane_count,
+      }:data as AnalysisJob);
       if(force){setPlanes([]);setFloorId(null);setPoints([]);}
       if(data.status==="completed")void loadPlanes();
     }catch(e){setError(e instanceof Error?e.message:"Could not start plane analysis");}
@@ -102,7 +106,7 @@ export default function RoomUnderstandingPanel({
     if(floorId===null||points.length!==2)return;
     setPending(true);setError("");setProposal(null);setEdited(null);setApplied(false);
     try{
-      const r=await fetch(API+"/dense/"+denseId+"/layout-proposal",{
+      const r=await fetch(pathBase+"/layout-proposal",{
         method:"POST",
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({
@@ -160,7 +164,7 @@ export default function RoomUnderstandingPanel({
     {error&&<p role="alert" className="error-msg">{error}</p>}
     {active&&<div className="progress-track"><div style={{width:job?.progress+"%"}}/></div>}
 
-    {planes.length===0&&<ReconstructedRoomView denseId={denseId} compact/>}
+    {planes.length===0&&<ReconstructedRoomView denseId={denseId} modelKind={modelKind} compact/>}
 
     {planes.length>0&&<>
       <div className="understanding-step"><div className="eyebrow">01 / CONFIRM THE FLOOR</div>
@@ -180,7 +184,7 @@ export default function RoomUnderstandingPanel({
         <h4>Pick two positions whose distance you know</h4>
         <p className="muted">Click two points on the model. Use a real tape-measured straight-line distance, e.g. one wall edge or a known piece of furniture.</p>
         <ReconstructedRoomView
-          denseId={denseId} compact onPickPoint={pick}
+          denseId={denseId} modelKind={modelKind} compact onPickPoint={pick}
           pickedPoints={points} selectedPlane={chosen}
         />
         <div className="reference-info">
