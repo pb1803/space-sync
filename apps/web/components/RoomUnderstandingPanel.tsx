@@ -53,7 +53,7 @@ export default function RoomUnderstandingPanel({
       const result:PlaneResult=await r.json();
       setPlanes(result.planes);
     }catch(e){setError(e instanceof Error?e.message:"Could not read candidate planes");}
-  },[denseId,pathBase]);
+  },[pathBase]);
 
   useEffect(()=>{
     let cancelled=false;
@@ -69,7 +69,7 @@ export default function RoomUnderstandingPanel({
   useEffect(()=>{
     if(!job||!["queued","running"].includes(job.status))return;
     const timer=setInterval(()=>{
-      void fetch(API+"/dense/"+denseId+"/analysis",{cache:"no-store"})
+      void fetch(pathBase+"/analysis",{cache:"no-store"})
         .then(r=>{if(!r.ok)throw Error("Analysis status unavailable");return r.json();})
         .then((next:AnalysisJob)=>setJob(next))
         .catch(()=>setError("Cannot read room-analysis job status."));
