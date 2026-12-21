@@ -106,3 +106,20 @@ def test_video_sampling_pipeline_with_mock_decoder(monkeypatch):
     assert data["source_type"] == "video"
     assert data["frame_count"] > 0
     assert all(f["timestamp_seconds"] is not None for f in data["frames"])
+
+
+def test_colmap_frames_preserve_more_detail_than_gallery(tmp_path):
+    response = client.post("/captures", files=[
+        ("files", ("wide-room.jpg", io.BytesIO(_jpeg(2800, 900)), "image/jpeg")),
+    ])
+    assert response.status_code == 201, response.text
+    capture = response.json()
+    frame = capture["frames"][0]
+    assert frame["filename"] != frame["preview_filename"]
+    assert frame["preview_url"].endswith(frame["preview_filename"])
+    originals = main.ASSETS_ROOT / capture["id"]
+    reconstruction = cv2.imread(str(originals / frame["filename"]))
+    preview = cv2.imread(str(originals / frame["preview_filename"]))
+    assert max(reconstruction.shape[:2]) == 2560
+    assert max(preview.shape[:2]) == 960
+    assert client.get(frame["preview_url"]).status_code == 200
