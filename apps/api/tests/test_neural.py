@@ -133,8 +133,22 @@ def test_neural_analysis_calibrated_room_provenance(monkeypatch):
     assert client.get(f"/neural/{job['id']}/analysis").json()["status"]=="queued"
     assert client.delete(f"/captures/{cap['id']}").status_code==409
     neural_jobs.update(main.DB_PATH,job["id"],analysis_status="completed")
-    from tests.test_room_understanding import synthetic_room
-    (output/"room-analysis.json").write_text(json.dumps(synthetic_room()))
+    from app.room_understanding import plane_descriptor
+    floor=np.array([[x,0,z] for x in np.linspace(-2,2,25)
+                    for z in np.linspace(-3,3,25)])
+    wall=np.array([[-2,y,z] for y in np.linspace(0,3,17)
+                   for z in np.linspace(-3,3,27)])
+    ceiling=np.array([[x,3,z] for x in np.linspace(-2,2,15)
+                      for z in np.linspace(-3,3,15)])
+    sample=np.vstack([floor,wall,ceiling])
+    analysis={
+        "planes":[plane_descriptor([0,1,0,0],floor,0,1200),
+                  plane_descriptor([1,0,0,2],wall,1,1200),
+                  plane_descriptor([0,1,0,-3],ceiling,2,1200)],
+        "scene_bounds":{"min":[-2,0,-3],"max":[2,3,3]},
+        "scene_sample":sample.tolist(),"status":"completed",
+    }
+    (output/"room-analysis.json").write_text(json.dumps(analysis))
     proposed=client.post(f"/neural/{job['id']}/layout-proposal",json={
         "floor_plane_id":0,"point_a":[-2,0,-3],"point_b":[2,0,-3],
         "known_distance_m":4,"flip_up":False,
