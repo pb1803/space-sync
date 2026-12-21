@@ -36,7 +36,7 @@ def selected_images(path: Path) -> list[Path]:
 
 def run_benchmark(
     image_paths: list[Path], models: list[str], counts: list[int],
-    output_dir: Path, process_res: int = 392,
+    output_dir: Path, process_res: int = 392, export_glb: bool = False,
 ) -> list[dict]:
     import torch
     from depth_anything_3.api import DepthAnything3
@@ -71,7 +71,9 @@ def run_benchmark(
                     with torch.inference_mode():
                         prediction = model.inference(
                             image=selected, process_res=process_res,
-                            export_dir=None,
+                            export_dir=str(output_dir/f"{model_name}-{n}views") if export_glb else None,
+                            export_format="glb" if export_glb else "mini_npz",
+                            show_cameras=False,
                         )
                     if device == "cuda":
                         torch.cuda.synchronize()
@@ -80,7 +82,14 @@ def run_benchmark(
                     conf = getattr(prediction, "conf", None)
                     if depth.ndim != 3 or depth.shape[0] != n or not np.isfinite(depth).all():
                         raise ValueError(f"Invalid depth shape/values: {depth.shape}")
+                    pose_span=None
+                    if exts is not None and np.asarray(exts).shape==(n,3,4):
+                        matrices=np.asarray(exts,dtype=np.float64)
+                        centers=-np.einsum("nij,ni->nj",matrices[:,:,:3].transpose(0,2,1),matrices[:,:,3])
+                        if np.isfinite(centers).all():
+                            pose_span=float(np.linalg.norm(np.ptp(centers,axis=0)))
                     row.update({
+                        "pose_center_span_arbitrary_units":pose_span,
                         "status":"ok",
                         "inference_seconds":round(time.perf_counter()-t0,2),
                         "depth_shape":list(depth.shape),
@@ -125,6 +134,7 @@ def main():
     parser.add_argument("--counts",default="1,2,4,6",help="Comma-separated counts, no more than 8 on 6GB GPU")
     parser.add_argument("--resolution",type=int,default=392,choices=[280,336,392,448,504])
     parser.add_argument("--indices",default="",help="Optional zero-based photo indices, e.g. 0,4,5,7 for one connected viewpoint group")
+    parser.add_argument("--export-glb",action="store_true",help="Also export official DA3 point-cloud GLBs for model comparison")
     parser.add_argument("--out",type=Path,default=Path("da3-benchmark"))
     args=parser.parse_args()
     models=[x.strip().lower() for x in args.models.split(",")]
@@ -140,7 +150,7 @@ def main():
         if len(set(indices))!=len(indices) or any(i<0 or i>=len(photos) for i in indices):
             parser.error("--indices contains a repeated or out-of-range frame")
         photos=[photos[i] for i in indices]
-    results=run_benchmark(photos,models,counts,args.out,args.resolution)
+    results=run_benchmark(photos,models,counts,args.out,args.resolution,args.export_glb)
     print("Saved",args.out/"results.json")
     for row in results:
         print(row.get("model"),row.get("input_count"),row["status"],
