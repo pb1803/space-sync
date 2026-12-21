@@ -14,6 +14,12 @@
 
 The editor starts with manual room dimensions. Uploaded captures can produce a **sparse point cloud and camera poses** followed by **dense depth maps, a fused cloud, and a viewable mesh** when COLMAP CUDA and Open3D are installed. A user-confirmed, physically calibrated scan can now generate an **estimated editable rectangular room** with a translucent aligned mesh reference. This is not direct manipulation of the reconstructed triangle mesh; users must review and correct geometry. Room persistence uses SQLite, whereas images/videos are stored in a local folder. There is no external paid AI service.
 
+## First laptop integration test
+
+**Ready to test on Windows with RTX 3050.** Use the [first-laptop test guide](docs/first-laptop-test.md) for the COLMAP CUDA installer, Python 3.12, Open3D, photo capture workflow, and acceptance criteria. Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\Check-Windows.ps1` from the repository root for a non-destructive dependency report.
+
+The full native RTX 3050 reconstruction and room accuracy have **not yet** been verified; CI checks do not substitute for this laptop test.
+
 ## Run for development (Windows PowerShell)
 
 Prerequisites: Node.js 22+, Python 3.12+, npm, Git.
