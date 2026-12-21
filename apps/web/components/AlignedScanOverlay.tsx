@@ -15,7 +15,7 @@ placed on the separate parametric floor. The transform is derived from the
 user-confirmed floor and the physical-distance calibration.
 */
 export default function AlignedScanOverlay({source}:{source:ScanProvenance}){
-  const gltf=useGLTF(API+"/dense/"+source.dense_id+"/mesh.glb");
+  const gltf=useGLTF(API+"/"+(source.model_kind==="neural"?"neural":"dense")+"/"+source.dense_id+"/mesh.glb");
   const {object,alignment,ownedMaterials}=useMemo(()=>{
     const object=gltf.scene.clone(true) as Group;
     const ownedMaterials:Material[]=[];
