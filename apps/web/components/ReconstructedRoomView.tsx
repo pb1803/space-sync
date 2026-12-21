@@ -66,9 +66,9 @@ function ScaledImportedModel({
 }
 
 function ImportCanvas({
-  denseId,onPickPoint,pickedPoints=[],selectedPlane=null,
+  denseId,onPickPoint,pickedPoints=[],selectedPlane=null,modelKind="dense",
 }:{
-  denseId:string;onPickPoint?:(p:Point3)=>void;
+  denseId:string;modelKind?:"dense"|"neural";onPickPoint?:(p:Point3)=>void;
   pickedPoints?:Point3[];selectedPlane?:RoomPlane|null;
 }){
   return <div className="mesh-viewport">
@@ -78,7 +78,7 @@ function ImportCanvas({
       <directionalLight position={[6,9,4]} intensity={2.1}/>
       <Suspense fallback={<Html center><div className="mesh-loading">Loading reconstructed GLB…</div></Html>}>
         <ScaledImportedModel
-          url={API+"/dense/"+denseId+"/mesh.glb"}
+          url={API+"/"+modelKind+"/"+denseId+"/mesh.glb"}
           onPickPoint={onPickPoint}
           pickedPoints={pickedPoints}
           selectedPlane={selectedPlane}
@@ -97,9 +97,9 @@ function ImportCanvas({
 }
 
 export default function ReconstructedRoomView({
-  denseId,onClose,compact=false,onPickPoint,pickedPoints=[],selectedPlane=null,
+  denseId,onClose,compact=false,onPickPoint,pickedPoints=[],selectedPlane=null,modelKind="dense",
 }:{
-  denseId:string;onClose?:()=>void;compact?:boolean;
+  denseId:string;onClose?:()=>void;compact?:boolean;modelKind?:"dense"|"neural";
   onPickPoint?:(p:Point3)=>void;pickedPoints?:Point3[];
   selectedPlane?:RoomPlane|null;
 }){
@@ -115,11 +115,11 @@ export default function ReconstructedRoomView({
         </p>
       </div>
       <div className="mesh-buttons">
-        <a href={API+"/dense/"+denseId+"/mesh.glb"} download="reconstructed-room.glb">Download GLB</a>
+        <a href={API+"/"+modelKind+"/"+denseId+"/mesh.glb"} download="reconstructed-room.glb">Download GLB</a>
         {onClose&&<button onClick={onClose}>Back to manual editor</button>}
       </div>
     </div>
-    <ImportCanvas denseId={denseId} onPickPoint={onPickPoint}
+    <ImportCanvas denseId={denseId} modelKind={modelKind} onPickPoint={onPickPoint}
       pickedPoints={pickedPoints} selectedPlane={selectedPlane}/>
     <div className="mesh-help">
       Space Sync keeps reconstruction coordinates separate from editable room measurements.
