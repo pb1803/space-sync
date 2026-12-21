@@ -16,6 +16,8 @@ import subprocess
 from pathlib import Path
 from typing import Callable
 
+from .quality import assess_sparse_quality
+
 import cv2
 import numpy as np
 
@@ -336,6 +338,7 @@ def run_sparse_reconstruction(
         "selected_sparse_model": models[0].name,
         "input_images": len(frame_names),
         "registration_fraction": round(len(poses) / len(frame_names), 3),
+        "quality": assess_sparse_quality(len(frame_names), len(poses), sparse["total_points"]),
         "camera_count": len(cameras),
         "sparse_points": sparse["total_points"],
         "mean_reprojection_error_pixels": sparse["mean_reprojection_error_pixels"],
