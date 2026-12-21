@@ -10,9 +10,20 @@
 - Phase 4: COLMAP SIFT feature extraction and exhaustive matching, incremental Structure-from-Motion, registered camera poses, sparse 3D colored feature points, OpenCV adjacent-view diagnostics, SQLite-backed progress jobs, 3D sparse viewer, model ZIP export. Native COLMAP execution on the RTX 3050 still requires local hardware testing.
 - Phase 5: dense multiview stereo and GPU depth maps, COLMAP stereo fusion, Open3D point cleanup and Poisson surface meshing, PLY and GLB export, persistent job progress, 3D mesh previews in Room Capture and the 3D Studio. **RTX 3050/real-room acceptance test is still pending**; CI uses mocked native tools.
 - Phase 6: Open3D RANSAC geometric plane detection, explicit floor confirmation, wall/ceiling candidate classification, user-measured metric calibration, reviewed editable rectangular room layout, provenance-preserving backend save, and transparent mesh overlay aligned to the editable editor. **Real-world accuracy is not yet validated.**
+- Reconstruction v2: photo overlap preflight, enhanced SIFT settings, sparse/dense quality warnings, optional local Depth Anything V2 single-photo **2.5D** preview with texture and GLB export. **Full room recovery from one photograph is not possible** with these methods. This is not a custom-trained model; native inference acceptance testing is pending.
 - **Not implemented:** robust freeform polygonal room-topology editing, automatic door/window detection, photorealistic texture baking, realistic furniture asset library, authentication, or public deployment.
 
 The editor starts with manual room dimensions. Uploaded captures can produce a **sparse point cloud and camera poses** followed by **dense depth maps, a fused cloud, and a viewable mesh** when COLMAP CUDA and Open3D are installed. A user-confirmed, physically calibrated scan can now generate an **estimated editable rectangular room** with a translucent aligned mesh reference. This is not direct manipulation of the reconstructed triangle mesh; users must review and correct geometry. Room persistence uses SQLite, whereas images/videos are stored in a local folder. There is no external paid AI service.
+
+## Reconstruction Engine v2: Photo-to-3D quality work
+
+**After a real-room test registered only 7/12 cameras (1,587 sparse points), the reconstruction was correctly classified as incomplete.** CI passing alone cannot certify model quality.
+
+The updated system now provides two deliberately distinct routes:
+1. **Single-photo 2.5D AI:** Local pretrained Depth Anything V2 Small estimates relative depth and generates a photo-textured, navigable GLB of visible surfaces. This is NOT the geometry of an entire room and does not contain metric dimensions. Install optional `apps/api/requirements-inference.txt`. Model weights download on first use and then inference stays local.
+2. **Multi-photo 3D:** Preserve higher-resolution SfM images, inspect a geometric overlap graph, adapt SIFT and matching options to COLMAP version, and show explicit sparse and dense quality warnings before presenting incomplete geometry as a room.
+
+See **[Reconstruction Engine v2 guide](docs/reconstruction-engine-v2.md)** for installation, behavior, API routes, acceptance tests, and limitations. Existing photos can be reused for the single-photo view; an improved real-room reconstruction still requires overlapping translated camera positions and native validation.
 
 ## First laptop integration test
 
@@ -186,7 +197,7 @@ GitHub Actions runs backend tests, frontend geometry tests, TypeScript checking 
 | GET | `/reconstructions/{job_uuid}/export` | Download COLMAP model ZIP |
 | GET | `/reconstructions/{job_uuid}/ply` | Download full sparse point cloud in PLY format |
 
-Uploads: JPG, JPEG, PNG, WebP (15 MB per image), MP4/MOV/WebM (150 MB per video), max 160 MB total. Videos must be <=10 minutes and supported by the OpenCV codec build. Frames must be >=240 px on the shorter dimension. Preview frames are downscaled to <=1280 px.
+Uploads: JPG, JPEG, PNG, WebP (15 MB per image), MP4/MOV/WebM (150 MB per video), max 160 MB total. Videos must be <=10 minutes and supported by the OpenCV codec build. Frames must be >=240 px on the shorter dimension. Gallery previews are downscaled to <=960 px; COLMAP input frames retain up to 2560 px from new uploads.
 
 **Known limitations:** OpenCV video decoding depends on installed codecs; MOV and WebM support varies across platforms. Large files are processed synchronously in this MVP, so the API may respond slowly. Blur/brightness warnings are heuristics, not scientifically calibrated quality scores. Data lacks accounts/authentication; bind the local API only to loopback. Before public deployment, add background workers, authentication, quotas, secure private object storage, and rate limiting.
 
@@ -203,4 +214,4 @@ Uploads: JPG, JPEG, PNG, WebP (15 MB per image), MP4/MOV/WebM (150 MB per video)
 - [ ] Phase 9 — optimized background processing and robustness.
 - [ ] Phase 10 — deployment, benchmarks and demo.
 
-Hardware target for upcoming CV processing: RTX 3050; VRAM capacity must be confirmed before choosing default depth model.
+Hardware confirmed in first laptop test: RTX 3050 Laptop GPU with 6 GB VRAM. CUDA model inference remains dependent on the installed PyTorch build.
