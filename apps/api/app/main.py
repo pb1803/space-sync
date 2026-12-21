@@ -180,7 +180,7 @@ async def upload_capture(files: list[UploadFile] = File(...)):
             "source_files": source_names,
             "frame_count": len(frames),
             "frames": [
-                {**frame, "preview_url": f"/captures/{capture_id}/frames/{frame['filename']}"}
+                {**frame, "preview_url": f"/captures/{capture_id}/frames/{frame.get('preview_filename', frame['filename'])}"}
                 for frame in frames
             ],
             "note": "Frames inspected and extracted; camera poses and 3D geometry not yet generated.",
@@ -214,7 +214,7 @@ def get_capture(capture_id: UUID):
 @app.get("/captures/{capture_id}/frames/{filename}")
 def get_frame(capture_id: UUID, filename: str):
     capture = json.loads(_fetch("captures", capture_id))
-    if filename not in {f["filename"] for f in capture["frames"]}:
+    if filename not in {f.get("preview_filename", f["filename"]) for f in capture["frames"]}:
         raise HTTPException(status_code=404, detail="Frame not found")
     target = ASSETS_ROOT / str(capture_id) / filename
     if not target.is_file():
