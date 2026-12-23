@@ -1,225 +1,204 @@
 # Space Sync
 
-**Space Sync** is a local-first interactive room editor and photo/video capture preprocessing prototype. It is designed to grow into an AI-powered 3D reconstruction and interior design platform.
+**Local-first 3D room planning with experimental photo-to-room reconstruction.**
 
-## Status — phases 1–6
+Space Sync combines a practical, editable 3D room studio with a computer-vision research pipeline for recovering visible room surfaces from photos or a video walkthrough. The goal is to help people test furniture arrangements against a scan of their actual space—without sending private room images to a paid cloud inference API.
 
-- Phase 1: Next.js/TypeScript frontend, FastAPI + SQLite backend, CI and unit tests.
-- Phase 2: React Three Fiber editor, parametric walls and floor, five placeholder furniture shapes, move/rotate gizmos, 25 cm translation snap, 15 degree rotation snap, collision and room-boundary validation, undo/redo, local auto-save, JSON import/export and optional explicit backend sync.
-- Phase 3: upload 1–30 overlapping photos **or** one video; validate extensions and file signatures; bound upload sizes; save originals locally; extract up to 24 frames, downscale previews; compute blur and brightness checks; view capture gallery and delete local captures.
-- Phase 4: COLMAP SIFT feature extraction and exhaustive matching, incremental Structure-from-Motion, registered camera poses, sparse 3D colored feature points, OpenCV adjacent-view diagnostics, SQLite-backed progress jobs, 3D sparse viewer, model ZIP export. Native COLMAP execution on the RTX 3050 still requires local hardware testing.
-- Phase 5: dense multiview stereo and GPU depth maps, COLMAP stereo fusion, Open3D point cleanup and Poisson surface meshing, PLY and GLB export, persistent job progress, 3D mesh previews in Room Capture and the 3D Studio. **RTX 3050/real-room acceptance test is still pending**; CI uses mocked native tools.
-- Phase 6: Open3D RANSAC geometric plane detection, explicit floor confirmation, wall/ceiling candidate classification, user-measured metric calibration, reviewed editable rectangular room layout, provenance-preserving backend save, and transparent mesh overlay aligned to the editable editor. **Real-world accuracy is not yet validated.**
-- Reconstruction v2: photo overlap preflight, enhanced SIFT settings, sparse/dense quality warnings, optional local Depth Anything V2 single-photo **2.5D** preview with texture and GLB export. **Full room recovery from one photograph is not possible** with these methods. This is not a custom-trained model; native inference acceptance testing is pending.
-- **Not implemented:** robust freeform polygonal room-topology editing, automatic door/window detection, photorealistic texture baking, realistic furniture asset library, authentication, or public deployment.
+> **MVP status:** The manual 3D editor, capture workflow and local saving are implemented and automatically tested. **Automatic accurate full-room reconstruction is experimental and has not passed real-room acceptance testing.** A partially reconstructed mesh is not a usable room.
 
-The editor starts with manual room dimensions. Uploaded captures can produce a **sparse point cloud and camera poses** followed by **dense depth maps, a fused cloud, and a viewable mesh** when COLMAP CUDA and Open3D are installed. A user-confirmed, physically calibrated scan can now generate an **estimated editable rectangular room** with a translucent aligned mesh reference. This is not direct manipulation of the reconstructed triangle mesh; users must review and correct geometry. Room persistence uses SQLite, whereas images/videos are stored in a local folder. There is no external paid AI service.
+**Repository:** https://github.com/pb1803/space-sync  
+**Demo:** Local Windows development; no verified public GPU-hosted application.
 
-## Hybrid Neural Reconstruction (Depth Anything 3)
+## Contents
 
-The new **Hybrid Engine** path is integrated into Room Capture. It predicts local DA3 Small/Base depth and camera poses, triangulates actual visible surface patches into colored GLB geometry, produces a point-cloud PLY, and reuses user-confirmed floor/metric calibration to create an editable rectangular room with a scan overlay.
+- [Project preview](#project-preview)
+- [What works today](#what-works-today)
+- [Architecture](#architecture)
+- [Verified evaluations](#verified-evaluations)
+- [Quick start](#quick-start)
+- [Usage](#usage)
+- [Repository layout](#repository-layout)
+- [Current limitations](#current-limitations)
+- [Attribution and licensing](#attribution-and-licensing)
 
-**Stages implemented in code:** reproducible Small/Base benchmark runner; multi-view neural scene preview (one aligned batch, up to six views); user-guided planar room extraction; editable room + source provenance. **Still unverified on the RTX 3050:** actual DA3 model loading, inference memory, quality and realistic room fidelity. Up to six jointly processed views are supported; complete 12–30-frame global stitching is still future research. Our OpenCV overlap analysis found disconnected groups in the 12 sample photographs, which is one reason earlier COLMAP reconstruction was incomplete.
+## Project preview
 
-Read **[the hybrid engine and benchmark guide](docs/hybrid-neural-pipeline.md)** before testing. The official public DA3 Small/Base checkpoints are used locally; no paid cloud inference API is required.
+**Primary live demonstration:** run locally and open `http://localhost:3000`. The app has two tabs:
 
-## Reconstruction Engine v2: Photo-to-3D quality work
+| 3D Room Studio | Room Capture |
+| --- | --- |
+| Set dimensions; add, select, rotate, drag and remove furniture; reject collisions; undo/redo; save locally, as JSON or to SQLite. | Upload photos or video; inspect frames and overlap; optionally run COLMAP, Depth Anything V2 (single view) or Depth Anything 3 Small/Base; review reconstructed geometry. |
 
-**After a real-room test registered only 7/12 cameras (1,587 sparse points), the reconstruction was correctly classified as incomplete.** CI passing alone cannot certify model quality.
+Screenshots from the real working application will be added **after capture from a verified local run**. No fabricated UI renders, stock screenshots or fake demo URLs are included.
 
-The updated system now provides two deliberately distinct routes:
-1. **Single-photo 2.5D AI:** Local pretrained Depth Anything V2 Small estimates relative depth and generates a photo-textured, navigable GLB of visible surfaces. This is NOT the geometry of an entire room and does not contain metric dimensions. Install optional `apps/api/requirements-inference.txt`. Model weights download on first use and then inference stays local.
-2. **Multi-photo 3D:** Preserve higher-resolution SfM images, inspect a geometric overlap graph, adapt SIFT and matching options to COLMAP version, and show explicit sparse and dense quality warnings before presenting incomplete geometry as a room.
+## What works today
 
-See **[Reconstruction Engine v2 guide](docs/reconstruction-engine-v2.md)** for installation, behavior, API routes, acceptance tests, and limitations. Existing photos can be reused for the single-photo view; an improved real-room reconstruction still requires overlapping translated camera positions and native validation.
+| Component | Implementation | Confidence |
+| --- | --- | --- |
+| Interactive editor | Three.js / React Three Fiber, floor/walls, five simplified furniture shapes, transform gizmos, snapping, bounding-box/collision validation, history | Tested by automated geometry tests and frontend build |
+| Persistence | Browser autosave and JSON import/export, local SQLite API room create/update/read/delete | Tested in API integration tests |
+| Capture | Local uploads, file-signature/size validation, OpenCV frame extraction, blur/exposure checks, video support | Tested in mocked/in-process API checks |
+| Capture geometry quality | ORB fundamental-matrix verified overlap groups, sparse registration warnings, dense fragmentation indicators | Deterministic tests; overlap is heuristic |
+| COLMAP sparse / dense | Local CLI SIFT + SfM, PatchMatch GPU stereo, fusion, Open3D Poisson meshing, PLY/GLB | Endpoints implemented; real-room result previously **failed visual acceptance** |
+| Depth Anything V2 | One-photo relative-depth, photo-textured **2.5D** visualization | Optional pretrained weights, real native test pending |
+| Depth Anything 3 | Small/Base local inference adapter, predicted camera poses/depth, observed-surface GLB + PLY; max six views in a jointly aligned batch | CPU mathematics/API tests passed; real GPU inference/quality unverified |
+| Structured room proposal | Geometric plane candidates → user selects floor → measures a reference → reviews a rectangular room → editor overlay | User-guided; **not automatic semantic floorplan extraction** |
+| Local processing jobs | SQLite job metadata, one in-process GPU worker, interrupted-job recovery on API restart | Test coverage for job lifecycle and restart |
 
-## First laptop integration test
+### Product boundaries
 
-**Ready to test on Windows with RTX 3050.** Use the [first-laptop test guide](docs/first-laptop-test.md) for the COLMAP CUDA installer, Python 3.12, Open3D, photo capture workflow, and acceptance criteria. Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\Check-Windows.ps1` from the repository root for a non-destructive dependency report.
+- One photograph shows only one viewpoint. Depth estimates can create a *plausible visible surface*, not the unseen sides of a room.
+- Neural models are **pretrained third-party models**; Space Sync does not claim to have trained DA3.
+- Neural Small/Base currently processes **1–6 views** jointly; 12–30 photos are **not globally stitched**.
+- Users must confirm the floor and supply one physical measurement; walls and furniture are not autonomously recognized and converted to independent editable meshes.
+- No third-party service receives your room images during local inference. Initial pretrained model download and dependency installation do use the internet.
 
-The full native RTX 3050 reconstruction and room accuracy have **not yet** been verified; CI checks do not substitute for this laptop test.
+## Architecture
 
-## Run for development (Windows PowerShell)
+```mermaid
+flowchart TD
+    A["Room photographs or video"] --> B["FastAPI + local capture storage"]
+    B --> C["OpenCV frames + overlap diagnostics"]
+    C --> D["COLMAP sparse / dense (optional)"]
+    C --> E["Depth Anything 3 Small/Base (experimental)"]
+    C --> F["Depth Anything V2 one-photo 2.5D (experimental)"]
+    D --> G["Observed geometry: PLY / GLB"]
+    E --> G
+    G --> H["Open3D plane candidates"]
+    H --> I["User confirms floor and measures distance"]
+    I --> J["Parametric, editable rectangular room"]
+    J --> K["Three.js Room Studio + scan overlay"]
+    K --> L["Local browser autosave / SQLite / JSON"]
+    B --> M["SQLite job metadata"]
+```
 
-Prerequisites: Node.js 22+, Python 3.12+, npm, Git.
+- **Frontend:** Next.js, React, TypeScript, Three.js, React Three Fiber, Drei.
+- **Backend:** Python 3.12, FastAPI, Pydantic, SQLite, OpenCV, Open3D, trimesh.
+- **Geometry:** COLMAP SfM/MVS, relative-depth backprojection, world-to-camera matrix transforms, geometric plane RANSAC and physically supplied scale.
+- **AI:** PyTorch and the official pretrained Depth Anything checkpoints (optional).
+- **Concurrency:** one local in-process worker shared by GPU-heavy stages. Server restarts mark interrupted jobs failed; this is not a durable distributed queue.
 
-**1) API — terminal A**
+Read [hybrid reconstruction engineering details](docs/hybrid-neural-pipeline.md) and [first laptop test procedure](docs/first-laptop-test.md).
+
+## Verified evaluations
+
+### Real-room baseline: observed **failure**, not a success claim
+
+A user-run COLMAP reconstruction of **12 photographs** on an NVIDIA **RTX 3050 6 GB** laptop reported:
+
+| Metric | Observed |
+| --- | ---: |
+| Views registered | **7 / 12** |
+| Sparse points | **1,587** |
+| Mean reprojection residual | **0.69 px** |
+| Verified image pairs | **49** |
+| Verified correspondences | **36,921** |
+| End-to-end usable-room reconstruction | **Not achieved** |
+
+A small reprojection residual is not proof of accurate room geometry when nearly half of the views are unregistered. Evidence provenance: [recorded baseline](evals/data/colmap_2026-12-23_user_capture.json). This dataset contains the user's reported local metrics—not committed private photographs.
+
+### Automated checks
+
+GitHub Actions on push/PR uses Python 3.12 and Node 22 to run backend pytest (including API contract tests), frontend Vitest, TypeScript type checks and Next.js production build. A green CI result verifies these checks **only**; CI does not run a trained Depth Anything checkpoint, COLMAP CUDA reconstruction, physically calibrated room measurement or visual accuracy evaluation.
+
+[Review GitHub Actions](https://github.com/pb1803/space-sync/actions). Test counts and current status must be read from the corresponding run; do not infer them from badges.
+
+### Reproducible Small/Base benchmark
+
+The evaluation scripts record **actual** image counts, compute times, PyTorch CUDA memory use, pose shapes and failures. Results are intentionally **pending until executed on the 6 GB laptop**.
 
 ```powershell
 cd apps/api
-py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn app.main:app --reload
+.\.venv\Scripts\python.exe scripts\benchmark_da3.py --images "uploads\<capture-id>" --models small --counts 1,2,4 --resolution 392 --out da3-benchmark
+.\.venv\Scripts\python.exe scripts\benchmark_da3.py --images "uploads\<capture-id>" --models base --counts 1,2,4 --resolution 392 --out da3-base-benchmark
+cd ../..
+python evals/summarize_da3.py apps/api/da3-benchmark/results.json apps/api/da3-base-benchmark/results.json
 ```
 
-Open http://127.0.0.1:8000/docs. API automatically creates `space_sync.sqlite3` and `uploads/` in its working directory.
+Use the **same connected image sequence** and model input resolution for fair comparison. See [evaluation protocol](evals/README.md) and [model installation](docs/hybrid-neural-pipeline.md). Do not compare raw COLMAP sparse point count to neural point count as if they were accuracy scores.
 
-**2) Web — terminal B**
+## Quick start
+
+**Windows 10/11; Python 3.12; Node.js 22+; Git.** Native dense COLMAP reconstruction requires the separately installed official Windows CUDA COLMAP package and a compatible NVIDIA driver.
 
 ```powershell
-cd apps/web
+git clone https://github.com/pb1803/space-sync.git
+cd space-sync
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Check-Windows.ps1
+```
+
+**Terminal A — local API:**
+
+```powershell
+cd apps\api
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+# For 3D meshing: .\.venv\Scripts\python.exe -m pip install -r requirements-dense.txt
+# COLMAP example; replace with the path to your real extracted launcher:
+# $env:SPACE_SYNC_COLMAP_BIN = "D:\Downloads\colmap-x64-windows-cuda (1)\COLMAP.bat"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+**Terminal B — web UI:**
+
+```powershell
+cd apps\web
 npm install
 npm run dev
 ```
 
-Open http://localhost:3000. If the API is not on your machine, set `NEXT_PUBLIC_API_URL` to the API base URL before starting the web app.
+Open **http://localhost:3000** (API documentation: **http://127.0.0.1:8000/docs**).
 
-## Phase 4: COLMAP / RTX 3050 configuration
+Configuration examples: [FastAPI variables](apps/api/.env.example) and [web variables](apps/web/.env.example). The Python API uses `SPACE_SYNC_DB`, `SPACE_SYNC_ASSETS`, `SPACE_SYNC_COLMAP_BIN`; the browser uses `NEXT_PUBLIC_API_URL`. Set variables in the process environment; `.env.example` is **not** automatically imported. With default settings, SQLite and uploads reside in the API working directory.
 
-The Phase 4 worker is local and requires a separately installed **COLMAP CLI** with appropriate CUDA support for GPU acceleration. Install from the official COLMAP project at https://colmap.github.io/ or its official releases. Ensure the `colmap` executable is on PATH or set `SPACE_SYNC_COLMAP_BIN` to its exact executable path before starting FastAPI. If the binary is a Windows batch launcher, use its exact path.
+Optional neural model installation is described in [the DA3 guide](docs/hybrid-neural-pipeline.md). Installation and pretrained model downloads are **not** required for the manual editor MVP.
 
-Verify availability with `colmap --help` and `GET /sfm/capabilities`. In Room Capture, upload at least 3 images (10–25 with 60–80% overlap recommended), and choose **Start sparse reconstruction**. Use GPU acceleration when a CUDA-compatible COLMAP build is installed. If COLMAP lacks GPU support, uncheck GPU acceleration; the backend selects compatible CPU flags based on the installed COLMAP version.
-
-The worker performs:
-1. Copy Phase 3 processed frames into an isolated input folder.
-2. Run OpenCV ORB adjacent-frame match diagnostics (supplementary; COLMAP uses SIFT).
-3. Run COLMAP `feature_extractor` → `exhaustive_matcher` → `mapper`.
-4. Select the largest disconnected sparse model by registered-image file size.
-5. Export selected model to COLMAP text and parse camera intrinsics, world-to-camera poses, camera centers and colored sparse points. Also inspect COLMAP verified two-view geometries for SIFT match statistics.
-6. Display up to 18,000 randomly sampled colored points and camera markers in the browser. Export the full sparse point cloud as ASCII PLY and the COLMAP text model ZIP.
-
-The coordinate system has **arbitrary orientation and scale**, so the sparse cloud cannot be used as accurate room measurements. A texture/mesh is not yet produced. The in-process worker handles one job at a time, and a server restart interrupts running jobs. For production, a durable queue, authentication and private storage are required.
-
-### Automated validation versus native validation
-
-CI tests pose math, text-model parsing, simulated COLMAP steps, Phase 5 command orchestration and API job persistence, asset serving, error paths, and browser typechecks. **CI does not install or run COLMAP, CUDA, Open3D meshing or real room reconstructions**. The first real-hardware validation with an RTX 3050 belongs at the Phase 4/5 integration checkpoint.
-
-## Phase 5: dense reconstruction, RTX 3050
-
-Phase 5 extends Phase 4. It reuses the exact COLMAP sparse model selected during camera-pose estimation; it does not restart SfM or substitute generated room geometry.
-
-Install optional CPU-side meshing packages inside the API virtual environment:
+**Run tests:**
 
 ```powershell
-pip install -r requirements-dense.txt
-```
-
-COLMAP itself is a **separately installed CUDA-enabled executable** (https://colmap.github.io/). Use an RTX 3050 with current compatible NVIDIA drivers; check `nvidia-smi` and `colmap patch_match_stereo --help`. COLMAP's GPU-based PatchMatch stereo is required for Phase 5; the CPU fallback for Phase 4 feature extraction does not extend to COLMAP dense reconstruction.
-
-In Room Capture:
-
-Before a real room test, the optional native smoke test can verify your Open3D installation with synthetic geometry:
-
-```powershell
-$env:SPACE_SYNC_RUN_NATIVE_TESTS = "1"
-python -m pytest tests/test_dense_native.py -q
-```
-
-This does not run COLMAP or measure real-room accuracy.
-
-1. Upload at least 8–25 sharp, overlapping photos of a room (or a slow video).
-2. Run Phase 4 **Start sparse reconstruction** until camera poses and sparse points appear.
-3. Run Phase 5 **Generate 3D mesh**. Default `low_vram` is tuned conservatively for RTX 3050 laptops with 4 GB VRAM. Try `balanced` only if GPU/CPU memory permits.
-4. Review extracted depth-map count, fused point count, triangle count, and view the generated mesh in the capture screen.
-5. Select **Open in 3D Studio** to inspect the GLB model in the editor workspace. Use the download links for the full dense point cloud (`.ply`), clean mesh (`.ply`), or Three.js-ready colored mesh (`.glb`).
-
-| Quality | Max depth image side | PatchMatch consistency | Open3D Poisson depth |
-|---|---:|---|---:|
-| low_vram (default) | 768 px | photometric | 7 |
-| balanced | 1024 px | geometric | 8 |
-| detailed | 1400 px | geometric | 9 |
-
-The worker runs: `image_undistorter` → `patch_match_stereo` → `stereo_fusion` → Open3D point filtering, Poisson surface reconstruction, density trimming and triangle simplification → GLB export using trimesh.
-
-**Important engineering limitations:**
-- COLMAP depth/mesh output is **relative**, not calibrated physical room dimensions. The browser normalizes the imported geometry for viewing only.
-- Poisson may close holes or create artificial surfaces in empty regions; this mesh is not necessarily watertight, clean, or faithful for every room.
-- The GLB uses per-vertex colors inferred from fused observations, **not a photorealistic texture atlas**.
-- COLMAP CUDA must be installed separately, may be sensitive to GPU VRAM, and is not exercised in CI. Real photos are essential for end-to-end quality checks.
-- Open3D Poisson runs on CPU and uses system RAM. COLMAP dense reconstruction still needs CUDA.
-- Jobs run in a single API process's bounded worker. A process restart interrupts running work and may leave stale `queued` or `running` rows. Persistent production workers, cancellation, and restart recovery are Phase 9 tasks.
-- The frontend does **not yet allow moving furniture directly onto reconstructed walls/floors**. Editable semantic room surfaces are Phase 6.
-
-### Phase 5 API
-
-| Method | Route | Purpose |
-|---|---|---|
-| GET | `/dense/capabilities` | Detect local COLMAP / Open3D dependencies |
-| POST | `/reconstructions/{sparse_id}/dense?quality=low_vram` | Queue dense GPU reconstruction |
-| GET | `/reconstructions/{sparse_id}/dense` | Latest dense job |
-| GET | `/dense/{dense_id}` | Job stage, progress and metrics |
-| GET | `/dense/{dense_id}/metrics` | Mesh and depth-map statistics |
-| GET | `/dense/{dense_id}/point-cloud.ply` | Full fused cloud |
-| GET | `/dense/{dense_id}/mesh.ply` | Cleaned triangle mesh |
-| GET | `/dense/{dense_id}/mesh.glb` | Browser-ready GLB |
-
-## Phase 6: room understanding and editable geometry
-
-Full phase guide: [docs/phase-6-room-understanding.md](docs/phase-6-room-understanding.md).
-
-After finishing Phase 5 in **Room Capture**, select **Analyze surfaces**. The worker detects candidate geometric planes from the actual fused dense cloud using Open3D RANSAC. Select the true floor, click two points on the reconstructed 3D model with a **known straight-line physical separation**, enter the measurement in meters, and choose **Estimate editable room dimensions**. Review or correct the proposed width, length and height, then select **Confirm and open editable room**.
-
-The editable room uses the existing parametric editor, while the captured GLB can be toggled as a translucent, floor-aligned reference. Changes save in browser storage; use **Save to database** to persist the room and its reconstruction/calibration provenance in SQLite.
-
-**Important:** The first plane is only a candidate, not automatically the floor. Camera axes, absolute scale and the up direction are ambiguous in uncalibrated SfM. The user must select the floor and calibrate a physical distance, and may flip the suggested up direction. Incomplete or occluded surfaces can result in incorrect walls or dimensions. The editor assumes a rectangular footprint; polygonal walls, real door/window openings and furniture placement directly on nonplanar mesh surfaces remain outside Phase 6.
-
-Phase 6 needs the optional Open3D dependencies already installed for Phase 5. No paid AI API is used. The analysis job is saved to the existing local SQLite DB, with a single in-process execution worker. CUDA reconstruction and real room tests remain pending.
-
-For an optional native Open3D synthetic-room segmentation smoke test on your laptop:
-
-\`\`\`powershell
-$env:SPACE_SYNC_RUN_NATIVE_TESTS = "1"
-python -m pytest tests/test_room_understanding_native.py -q
-\`\`\`
-
-Phase 6 API:
-
-| Method | Route | Purpose |
-|---|---|---|
-| POST | \`/dense/{dense_id}/analyze\` | Queue Open3D plane candidate analysis |
-| GET | \`/dense/{dense_id}/analysis\` | Plane job status and progress |
-| GET | \`/dense/{dense_id}/planes\` | Candidate planes and support geometry |
-| POST | \`/dense/{dense_id}/layout-proposal\` | Metric room estimate from user-selected floor and reference |
-
-## Automated tests
-
-```powershell
-# From apps/api (inside activated virtualenv)
-pytest -q
-
-# From apps/web
+# from apps/api
+.\.venv\Scripts\python.exe -m pytest -q
+# from apps/web
 npm run test
 npm run lint
 npm run build
 ```
 
-GitHub Actions runs backend tests, frontend geometry tests, TypeScript checking and a Next.js build.
+## Usage
 
-## API
+1. Open **3D Room Studio**, set dimensions and use **Add furniture**. Move/rotate a selected object; verify that placements crossing the wall or another object are rejected.
+2. Press **Ctrl+Z** to undo; use JSON export/import or **Save to database** and reload it. This is the reliable local-demo workflow.
+3. Optionally open **Room Capture** and upload 1–30 images or one video. Check actual image overlap rather than only sharpness.
+4. For experimental reconstruction, select the neural DA3 path (after installing the official model), or run legacy COLMAP. Review depth and geometry warnings rather than assuming the mesh is complete.
+5. If enough room surfaces are recovered, select the actual floor, pick two points of known separation, enter their **measured meters**, and confirm the estimated room dimensions. A translucent scanned reference can be toggled in the editor.
 
-| Method | Route | Purpose |
-|---|---|---|
-| GET | `/health` | Liveness |
-| POST / GET | `/rooms` | Create/list saved rooms |
-| GET / PUT / DELETE | `/rooms/{uuid}` | Read/update/delete a room |
-| POST / GET | `/captures` | Upload/process or list captures |
-| GET / DELETE | `/captures/{uuid}` | Inspect or delete capture |
-| GET | `/captures/{uuid}/frames/{filename}` | Frame preview |
-| GET | `/sfm/capabilities` | Check local COLMAP availability |
-| POST | `/captures/{uuid}/reconstruct?use_gpu=true` | Queue a sparse reconstruction |
-| GET | `/captures/{uuid}/reconstruction` | Latest reconstruction job |
-| GET | `/reconstructions/{job_uuid}` | Job status and progress |
-| GET | `/reconstructions/{job_uuid}/result` | Reconstruction metrics and camera poses |
-| GET | `/reconstructions/{job_uuid}/cloud` | Sampled sparse colored point cloud |
-| GET | `/reconstructions/{job_uuid}/export` | Download COLMAP model ZIP |
-| GET | `/reconstructions/{job_uuid}/ply` | Download full sparse point cloud in PLY format |
+## Repository layout
 
-Uploads: JPG, JPEG, PNG, WebP (15 MB per image), MP4/MOV/WebM (150 MB per video), max 160 MB total. Videos must be <=10 minutes and supported by the OpenCV codec build. Frames must be >=240 px on the shorter dimension. Gallery previews are downscaled to <=960 px; COLMAP input frames retain up to 2560 px from new uploads.
+```text
+apps/
+  api/
+    app/          FastAPI routes, capture, SfM, depth models, job processing, geometry
+    scripts/      DA3 benchmark runner
+    tests/        Unit, API integration, geometry and opt-in native tests
+    requirements*.txt
+  web/
+    app/          Next.js routes and styles
+    components/   3D editor, capture, sparse/dense/neural reconstruction
+    lib/          Layout collision and coordinate transforms with tests
+docs/            Capture guides, architecture and hardware procedures
+evals/           Baseline evidence, benchmark analysis, evaluation protocol
+scripts/         Windows setup checker
+.github/workflows/ci.yml
+```
 
-**Known limitations:** OpenCV video decoding depends on installed codecs; MOV and WebM support varies across platforms. Large files are processed synchronously in this MVP, so the API may respond slowly. Blur/brightness warnings are heuristics, not scientifically calibrated quality scores. Data lacks accounts/authentication; bind the local API only to loopback. Before public deployment, add background workers, authentication, quotas, secure private object storage, and rate limiting.
+## Current limitations
 
-## Engineering roadmap
+**Working demo:** local 3D planning, saved layouts, room capture UI and job orchestration. **Experimental:** real photo-derived room quality. The first real-room test produced an unrecognizable reconstruction; no fixed accuracy, runtime improvement or reliable complete-room scan is claimed.
 
-- [x] Phase 1 — project foundation, API and CI.
-- [x] Phase 2 — functional manual 3D editor and local persistence.
-- [x] Phase 3 — photo/video ingestion and preprocessing.
-- [x] Phase 4 — sparse SfM pipeline, camera pose estimation, job API and viewer (code integrated; native GPU acceptance test pending).
-- [x] Phase 5 — dense stereo fusion, Open3D meshing, GLB import/viewing (code integrated; real CUDA acceptance test pending).
-- [x] Phase 6 — plane candidates, user-calibrated rectangular room proposals, editable studio and aligned scan reference (code integrated; real-room acceptance test pending).
-- [ ] Phase 7 — realistic furniture assets and advanced design tools.
-- [ ] Phase 8 — local AI-assisted layout suggestions and optimization.
-- [ ] Phase 9 — optimized background processing and robustness.
-- [ ] Phase 10 — deployment, benchmarks and demo.
+Future research: DA3 Small/Base *measured* GPU benchmarking, global pose alignment across more than six views, semantic floor/wall/opening detection, object reconstruction, photorealistic appearance recovery, repeatable held-out room-dimension error evaluation and appropriate GPU deployment. Keep heavy native inference local until its hardware, cost and privacy requirements are independently verified.
 
-Hardware confirmed in first laptop test: RTX 3050 Laptop GPU with 6 GB VRAM. CUDA model inference remains dependent on the installed PyTorch build.
+## Attribution and licensing
+
+This repository uses open-source libraries listed in its dependency files. **Depth Anything 3 Small/Base** are third-party ByteDance Seed pretrained models (their model cards specify Apache 2.0). COLMAP, Open3D, Three.js and other libraries retain their own licenses. Check the relevant upstream terms before redistributing models or including them commercially.
+
+**Project-level license:** not specified; do not assume permission for third-party reuse until the maintainer chooses and adds an appropriate `LICENSE` file.
