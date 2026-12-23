@@ -1,0 +1,16 @@
+{
+  "dataset": "User-provided real room capture (12 photos)",
+  "date": "2026-12-23",
+  "source": "manual report pasted from local Space Sync Phase 4 UI; uploaded source photos not committed",
+  "hardware": "NVIDIA RTX 3050 6 GB Laptop GPU, local Windows",
+  "pipeline": "COLMAP sparse SfM",
+  "inputs": 12,
+  "registered_images": 7,
+  "sparse_points": 1587,
+  "mean_reprojection_error_pixels": 0.69,
+  "sift_features": 123614,
+  "geometrically_verified_pairs": 49,
+  "verified_correspondences": 36921,
+  "qualitative_reconstruction": "User reported incomplete/unrecognizable room; dense run outcome not measured in this entry",
+  "interpretation": "Real-world SfM diagnostic, not model quality improvement claim"
+}
