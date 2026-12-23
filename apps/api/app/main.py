@@ -16,7 +16,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .reconstruction_jobs import any_active_for_capture, database as job_database, enqueue, get_job, latest_for_capture
 from .sfm import find_colmap
@@ -34,6 +34,7 @@ from .room_understanding import RoomUnderstandingError, propose_editable_room
 from .single_view import inference_available, MODEL_ID, NOTE as SINGLE_VIEW_NOTE
 from .overlap import cached_overlap
 from .job_recovery import recover_interrupted_jobs
+from .room_validation import validate_room
 from .neural_geometry import MODEL_IDS, MAX_INTERACTIVE_VIEWS, model_available
 from .neural_jobs import (
     database as neural_database, get_job as get_neural_job, latest_job as latest_neural,
@@ -96,6 +97,11 @@ class RoomCreate(BaseModel):
     height: float = Field(ge=1, le=20)
     items: list[Furniture] = Field(default_factory=list, max_length=300)
     source: ScanProvenance | None = None
+
+    @model_validator(mode="after")
+    def validate_placements(self):
+        validate_room(self.width,self.length,self.height,self.items)
+        return self
 
 
 class Room(RoomCreate):
