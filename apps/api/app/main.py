@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from contextlib import asynccontextmanager
 from typing import Literal
 from uuid import UUID, uuid4
 import json
@@ -32,6 +33,7 @@ from .room_analysis_jobs import (
 from .room_understanding import RoomUnderstandingError, propose_editable_room
 from .single_view import inference_available, MODEL_ID, NOTE as SINGLE_VIEW_NOTE
 from .overlap import cached_overlap
+from .job_recovery import recover_interrupted_jobs
 from .neural_geometry import MODEL_IDS, MAX_INTERACTIVE_VIEWS, model_available
 from .neural_jobs import (
     database as neural_database, get_job as get_neural_job, latest_job as latest_neural,
@@ -49,7 +51,14 @@ from .capture import (
     MAX_TOTAL_BYTES, MAX_VIDEO_BYTES, is_signature_valid, process_image, process_video,
 )
 
-app = FastAPI(title="Space Sync API", version="0.7.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Single-local-worker development mode: prior-process GPU jobs cannot resume.
+    recover_interrupted_jobs(DB_PATH)
+    yield
+
+
+app = FastAPI(title="Space Sync API", version="0.7.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
