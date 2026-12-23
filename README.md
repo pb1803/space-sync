@@ -78,7 +78,7 @@ flowchart TD
 - **AI:** PyTorch and the official pretrained Depth Anything checkpoints (optional).
 - **Concurrency:** one local in-process worker shared by GPU-heavy stages. Server restarts mark interrupted jobs failed; this is not a durable distributed queue.
 
-Read [hybrid reconstruction engineering details](docs/hybrid-neural-pipeline.md) and [first laptop test procedure](docs/first-laptop-test.md).
+Read [hybrid reconstruction engineering details](docs/hybrid-neural-pipeline.md) and [first laptop test procedure](docs/first-laptop-test.md). See the [MVP completion audit](docs/mvp-audit.md) and [resume/interview package](docs/resume-and-interview.md) for current verified scope and demo guidance.
 
 ## Verified evaluations
 
