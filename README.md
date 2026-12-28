@@ -6,6 +6,8 @@ Space Sync combines a practical, editable 3D room studio with a computer-vision 
 
 > **MVP status:** The manual 3D editor, capture workflow and local saving are implemented and automatically tested. **Automatic accurate full-room reconstruction is experimental and has not passed real-room acceptance testing.** A partially reconstructed mesh is not a usable room.
 
+**Fastest start:** [Simple 10–12-photo MVP workflow](docs/simple-mvp.md) — upload photos → Generate 3D room → enter dimensions → arrange furniture.
+
 **Repository:** https://github.com/pb1803/space-sync  
 **Demo:** Local Windows development; no verified public GPU-hosted application.
 
