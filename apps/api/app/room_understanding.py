@@ -314,3 +314,79 @@ def propose_editable_room(
         "status": "awaiting_user_confirmation",
         "note": "Review required: this is a parametric rectangular approximation, not a calibrated textured mesh.",
     }
+
+
+def draft_room_from_dimensions(
+    analysis: dict, width_m: float, length_m: float, height_m: float,
+    floor_id: int | None = None,
+) -> dict:
+    """Make an editable room shell from a *user-supplied* approximate size.
+
+    The point cloud supplies orientation and origin only. The supplied sizes
+    are explicitly not measurements inferred from learned depth. The user may
+    correct the floor candidate in the advanced workflow.
+    """
+    if not all(math.isfinite(x) and 1 <= x <= 20 for x in (width_m,length_m,height_m)):
+        raise RoomUnderstandingError("Room width, length and height must be 1–20 meters")
+    planes=analysis.get("planes",[])
+    if not planes:
+        raise RoomUnderstandingError(
+            "Not enough consistent surfaces to identify a floor. "
+            "Try better overlapping photographs or create the room manually."
+        )
+    if floor_id is None:
+        # Structural approximation only; the largest observed plane is not
+        # guaranteed to represent the floor.
+        chosen=max(planes,key=lambda p:float(p["area_units2"]))
+    else:
+        chosen=next((p for p in planes if p["id"]==floor_id),None)
+        if chosen is None:raise RoomUnderstandingError("Selected floor plane is invalid")
+    normal=_unit(np.asarray(chosen["normal"],dtype=float))
+    center=np.asarray(chosen["center"],dtype=float)
+    sample=np.asarray(analysis["scene_sample"],dtype=float)
+    if sample.ndim!=2 or sample.shape[1]!=3 or len(sample)<30:
+        raise RoomUnderstandingError("Insufficient point-cloud evidence for floor orientation")
+    projected=(sample-center)@normal
+    pos=float(np.quantile(projected,.95))
+    neg=float(-np.quantile(projected,.05))
+    up=normal if pos>=neg else -normal
+    walls=[plane for plane in planes if plane["id"]!=chosen["id"]
+           and abs(float(np.dot(np.asarray(plane["normal"]),up)))<.38]
+    if walls:
+        wall_n=np.asarray(max(walls,key=lambda p:p["area_units2"])["normal"],dtype=float)
+        x_axis=_unit(wall_n-float(wall_n@up)*up)
+    else:
+        tangent=np.asarray(chosen["tangent"],dtype=float)
+        x_axis=_unit(tangent-float(tangent@up)*up)
+    z_axis=_unit(np.cross(x_axis,up))
+    corners=np.asarray(chosen["corners"],dtype=float)
+    along_x=(corners-center)@x_axis
+    along_z=(corners-center)@z_axis
+    observed_width=float(np.ptp(along_x))
+    if observed_width<1e-5 or not math.isfinite(observed_width):
+        raise RoomUnderstandingError("Detected floor span is too small for a room")
+    origin=(center+x_axis*(float(along_x.min()+along_x.max())/2)
+                  +z_axis*(float(along_z.min()+along_z.max())/2))
+    return {
+        "proposal":{
+            "name":"Room from photos",
+            "width":round(float(width_m),2),
+            "length":round(float(length_m),2),
+            "height":round(float(height_m),2),
+            "items":[],
+        },
+        "scale":float(width_m/observed_width),
+        "floor_plane_id":int(chosen["id"]),
+        "room_basis":{
+            "origin_xyz_colmap":_round_vec(origin),
+            "up":_round_vec(up),
+            "width_axis":_round_vec(x_axis),
+            "length_axis":_round_vec(z_axis),
+        },
+        "status":"approximate_room_for_review",
+        "warnings":[
+            "Dimensions are supplied by you, not automatically measured from photos.",
+            "The floor was guessed from candidate planes; verify its orientation in the 3D editor.",
+            "Scanned geometry may be incomplete and should not be treated as a floor plan.",
+        ],
+    }
