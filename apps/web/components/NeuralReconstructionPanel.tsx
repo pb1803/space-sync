@@ -14,6 +14,7 @@ type Job={
   analysis_error?:string|null;
   metrics:null|{input_views:number;observed_vertices:number;visible_triangles:number;
     inference_batches?:number;max_alignment_error?:number;
+    median_view_reprojection_px?:number|null;
     device:string;cuda_peak_reserved_mib:number|null;inference_and_export_seconds:number;};
 };
 type Capabilities={available:boolean};
@@ -185,6 +186,9 @@ export default function NeuralReconstructionPanel({
           {" "}{job.metrics.device} inference;
           {" "}{job.metrics.inference_and_export_seconds}s processing.
           Batch alignment error: {job.metrics.max_alignment_error??"not measured"}.
+          Estimated depth/pose reprojection median:
+          {job.metrics.median_view_reprojection_px===null||job.metrics.median_view_reprojection_px===undefined
+            ?" not measured":` ${job.metrics.median_view_reprojection_px}px`}.
         </p>
         <a href={API+"/neural/"+job.id+"/point-cloud.ply"} download="room-scan.ply">
           Export point cloud
