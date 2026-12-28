@@ -1,21 +1,22 @@
 "use client";
 
-import {useCallback,useEffect,useState} from "react";
-import RoomUnderstandingPanel from "./RoomUnderstandingPanel";
+import {useEffect,useState} from "react";
+import ReconstructedRoomView from "./ReconstructedRoomView";
 import type {Layout} from "../lib/room";
 
 const API=(process.env.NEXT_PUBLIC_API_URL||"http://127.0.0.1:8000").replace(/\/$/,"");
 
 type Job={
-  id:string;model:"small"|"base";resolution:number;indices:number[];
+  id:string;model:"small"|"base";
   status:"queued"|"running"|"completed"|"failed";
   stage:string;progress:number;error:string|null;
+  analysis_status?:"not_started"|"queued"|"running"|"completed"|"failed";
+  analysis_error?:string|null;
   metrics:null|{input_views:number;observed_vertices:number;visible_triangles:number;
-    device:string;cuda_peak_reserved_mib:number|null;inference_and_export_seconds:number;
-    limitations:string[];layout_status:string;model:string;};
+    inference_batches?:number;max_alignment_error?:number;
+    device:string;cuda_peak_reserved_mib:number|null;inference_and_export_seconds:number;};
 };
-type Capabilities={available:boolean;max_interactive_views:number;models:Record<string,string>};
-type Overlap={groups?:number[][];largest_group_size?:number;status:string};
+type Capabilities={available:boolean};
 type Frame={filename:string;preview_url:string};
 
 export default function NeuralReconstructionPanel({
@@ -24,145 +25,176 @@ export default function NeuralReconstructionPanel({
   captureId:string;frames:Frame[];onApplyRoom?:(room:Layout)=>void;
 }){
   const [cap,setCap]=useState<Capabilities|null>(null);
-  const [model,setModel]=useState<"small"|"base">("small");
-  const [resolution,setResolution]=useState(392);
-  const [selected,setSelected]=useState<number[]>([]);
   const [job,setJob]=useState<Job|null>(null);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
-  const [recommendation,setRecommendation]=useState("");
+  const [model,setModel]=useState<"small"|"base">("small");
+  const [resolution,setResolution]=useState(336);
+  const [width,setWidth]=useState(4);
+  const [length,setLength]=useState(5);
+  const [height,setHeight]=useState(2.8);
 
   useEffect(()=>{
-    let valid=true;
-    setSelected([]);setJob(null);setCap(null);setError("");setRecommendation("");
+    let alive=true;
+    setError("");setJob(null);setCap(null);
     void Promise.all([
       fetch(API+"/neural/capabilities").then(r=>r.ok?r.json():null).catch(()=>null),
       fetch(API+"/captures/"+captureId+"/neural").then(r=>r.ok?r.json():null).catch(()=>null),
-      fetch(API+"/captures/"+captureId+"/overlap-report").then(r=>r.ok?r.json():null).catch(()=>null),
-    ]).then(([info,previous,overlap]:[Capabilities|null,Job|null,Overlap|null])=>{
-      if(!valid)return;
-      setCap(info);
-      if(previous){setJob(previous);setModel(previous.model);setResolution(previous.resolution);}
-      const group=(overlap?.groups??[]).slice().sort((a,b)=>b.length-a.length)[0];
-      const recommended=group?.slice(0,4)??frames.slice(0,4).map((_,i)=>i);
-      setSelected(previous?.indices??recommended);
-      if(group?.length&&group.length<frames.length){
-        setRecommendation(
-          "Your photos contain disconnected overlap groups. We preselected views from the largest connected group. More camera movement and intermediate photos are needed for an entire room."
-        );
-      }
+    ]).then(([capability,previous]:[Capabilities|null,Job|null])=>{
+      if(alive){setCap(capability);setJob(previous);}
     });
-    return ()=>{valid=false;};
-  },[captureId,frames]);
-
-  const refresh=useCallback(async(jobId:string)=>{
-    try{
-      const res=await fetch(API+"/neural/"+jobId,{cache:"no-store"});
-      if(!res.ok)throw Error("Model job is unavailable");
-      const value:Job=await res.json();
-      setJob(value);
-    }catch{setError("Cannot reach DA3 job status on your local FastAPI server.");}
+    return ()=>{alive=false;};
   },[captureId]);
 
   useEffect(()=>{
-    if(!job||!["queued","running"].includes(job.status))return;
-    const timer=setInterval(()=>void refresh(job.id),1800);
-    return ()=>clearInterval(timer);
-  },[job?.id,job?.status,refresh]);
+    if(!job || (job.status==="failed" || (
+      job.status==="completed" &&
+      ["completed","failed"].includes(job.analysis_status??"not_started")
+    )))return;
+    let active=true;
+    const timer=setInterval(()=>{
+      void fetch(API+"/neural/"+job.id,{cache:"no-store"})
+        .then(r=>r.ok?r.json():Promise.reject(Error("API unavailable")))
+        .then((value:Job)=>{if(active)setJob(value);})
+        .catch(()=>{if(active)setError("Connection lost. Check the local API terminal.");});
+    },2000);
+    return ()=>{active=false;clearInterval(timer);};
+  },[job?.id,job?.status,job?.analysis_status]);
 
-  const toggle=(idx:number)=>{
-    setSelected(existing=>{
-      const next=existing.includes(idx)?existing.filter(i=>i!==idx):[...existing,idx];
-      return next.length>6?existing:next.sort((a,b)=>a-b);
-    });
-  };
-
-  async function start(){
-    if(!selected.length||busy)return;
+  async function generate(){
+    if(busy)return;
     setBusy(true);setError("");
     try{
-      const qs=new URLSearchParams({
-        model,resolution:String(resolution),indices:selected.join(","),
-      });
-      const res=await fetch(API+"/captures/"+captureId+"/neural?"+qs.toString(),{
-        method:"POST",
-      });
-      const value=await res.json();
-      if(!res.ok)throw Error(value?.detail||"Local neural reconstruction could not start");
-      setJob(value as Job);
-    }catch(e){setError(e instanceof Error?e.message:"Neural inference failed");}
+      const params=new URLSearchParams({model,resolution:String(resolution)});
+      const r=await fetch(API+"/captures/"+captureId+"/neural?"+params,{method:"POST"});
+      const data=await r.json();
+      if(!r.ok)throw Error(data?.detail||"Could not start reconstruction");
+      setJob(data as Job);
+    }catch(e){setError(e instanceof Error?e.message:"Reconstruction failed");}
     finally{setBusy(false);}
   }
-  const active=job?.status==="queued"||job?.status==="running";
-  return <section className="neural-panel">
-    <div className="eyebrow">HYBRID ENGINE / DA3 NEURAL GEOMETRY</div>
+
+  async function openEditor(){
+    if(!job||busy)return;
+    setBusy(true);setError("");
+    try{
+      const r=await fetch(API+"/neural/"+job.id+"/quick-room",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({width,length,height}),
+      });
+      const data=await r.json();
+      if(!r.ok)throw Error(data?.detail||"Could not create a room layout");
+      onApplyRoom?.(data.proposal as Layout);
+    }catch(e){setError(e instanceof Error?e.message:"Room layout failed");}
+    finally{setBusy(false);}
+  }
+
+  const generating=job?.status==="queued"||job?.status==="running";
+  const analyzing=job?.status==="completed"&&
+    ["queued","running","not_started"].includes(job.analysis_status??"not_started");
+
+  return <section className="neural-panel" aria-label="Photo to 3D room">
+    <div className="eyebrow">02 / BUILD YOUR ROOM</div>
     <div className="sfm-head">
       <div>
-        <h3>Recover the room with neural multi-view depth</h3>
-        <p className="muted">Depth Anything 3 estimates camera poses and depth for multiple photos. We project visible surfaces into 3D, then let you identify the floor and calibrate an editable room.</p>
+        <h3>Turn these photos into a 3D room</h3>
+        <p className="muted">
+          We use your {frames.length} photos to recover visible room surfaces.
+          You can then create a room layout and arrange furniture.
+        </p>
       </div>
-      <span className={"connection "+(cap?.available?"online":"offline")}>
-        {cap?.available?"Local DA3 detected":"DA3 not installed"}
-      </span>
     </div>
-    {recommendation&&<p className="sfm-help">{recommendation}</p>}
-    <div className="neural-controls">
-      <label className="input-label">Model
-        <select value={model} onChange={e=>setModel(e.target.value as "small"|"base")} disabled={active}>
-          <option value="small">DA3 Small · recommended for RTX 3050 6 GB</option>
-          <option value="base">DA3 Base · comparison experiment</option>
-        </select>
-      </label>
-      <label className="input-label">Input resolution
-        <select value={resolution} onChange={e=>setResolution(Number(e.target.value))} disabled={active}>
-          <option value={336}>336 px · low VRAM</option>
-          <option value={392}>392 px · default</option>
-          <option value={448}>448 px · higher detail</option>
-        </select>
-      </label>
-    </div>
-    <div className="neural-selection">
-      <strong>Choose 1–6 overlapping frames</strong>
-      <p className="muted">Start with four photographs of one connected area; this is one aligned neural batch, not the entire room. Avoid mixing disconnected viewpoints.</p>
-      <div className="neural-frame-list">{frames.map((frame,i)=><label key={frame.filename} className={"neural-frame "+(selected.includes(i)?"selected":"")}>
-        <input type="checkbox" checked={selected.includes(i)} disabled={active}
-          onChange={()=>toggle(i)}/>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={API+frame.preview_url} alt={"Room frame "+(i+1)} loading="lazy"/>
-        <span>Frame {i+1}</span>
-      </label>)}</div>
-    </div>
-    <div className="neural-start">
-      <button className="primary" onClick={()=>void start()}
-        disabled={!cap?.available||busy||active||!selected.length||selected.length>6}>
-        {busy?"Submitting…":active?"Neural reconstruction in progress":"Generate observed 3D surfaces"}
-      </button>
-      <span className="muted">{selected.length} selected · CUDA if available · pretrained model downloads on first use</span>
-    </div>
-    {cap?.available===false&&<p className="sfm-help">
-      Install the official Depth Anything 3 package in the backend's Python environment.
-      Follow <strong>docs/hybrid-neural-pipeline.md</strong>. The benchmark should be run first.
+
+    {!cap?.available&&<p className="sfm-help">
+      Local 3D model setup is required once on this laptop.
+      See <a href="https://github.com/pb1803/space-sync/blob/main/docs/hybrid-neural-pipeline.md"
+        target="_blank" rel="noreferrer">the Windows setup guide</a>.
+      No photos are sent to an external inference API.
     </p>}
+
+    <button className="primary" disabled={!cap?.available||busy||generating}
+      onClick={()=>void generate()}>
+      {busy?"Starting…":generating?"Generating your room…":
+        job?.status==="completed"?"Rebuild 3D room":"Generate 3D room"}
+    </button>
+
+    <details className="neural-advanced">
+      <summary>Advanced model settings</summary>
+      <div className="neural-controls">
+        <label className="input-label">Local model
+          <select value={model} disabled={generating}
+            onChange={e=>setModel(e.target.value as "small"|"base")}>
+            <option value="small">Depth Anything 3 Small</option>
+            <option value="base">Depth Anything 3 Base</option>
+          </select>
+        </label>
+        <label className="input-label">Detail level
+          <select value={resolution} disabled={generating}
+            onChange={e=>setResolution(Number(e.target.value))}>
+            <option value={336}>Low memory (recommended)</option>
+            <option value={392}>Balanced</option>
+            <option value={448}>Higher resolution</option>
+          </select>
+        </label>
+      </div>
+    </details>
+
     {job&&<div className="sfm-job" role="status">
       <div className="sfm-status"><strong>{job.stage}</strong><span>{job.progress}%</span></div>
       <div className="progress-track"><div style={{width:job.progress+"%"}}/></div>
       {job.status==="failed"&&<p className="error-msg">{job.error}</p>}
     </div>}
-    {error&&<p className="error-msg" role="alert">{error}</p>}
+
     {job?.status==="completed"&&job.metrics&&<>
-      <div className="sfm-metrics">
-        <div><strong>{job.metrics.input_views}</strong><span>Jointly estimated views</span></div>
-        <div><strong>{job.metrics.observed_vertices.toLocaleString()}</strong><span>Visible geometry points</span></div>
-        <div><strong>{job.metrics.visible_triangles.toLocaleString()}</strong><span>Observed surface triangles</span></div>
+      <div className="neural-result-head">
+        <strong>3D room preview</strong>
+        <span className="muted">{job.metrics.input_views} photos · {job.metrics.inference_batches??1} processing groups</span>
       </div>
-      <div className="neural-metrics">
-        <span>Device: {job.metrics.device}</span>
-        <span>Processing: {job.metrics.inference_and_export_seconds}s</span>
-        <span>Peak CUDA reserved: {job.metrics.cuda_peak_reserved_mib??"not measured"} MiB</span>
-        <a href={API+"/neural/"+job.id+"/point-cloud.ply"} download="observed-cloud.ply">Download neural point cloud</a>
+      <ReconstructedRoomView denseId={job.id} modelKind="neural" compact/>
+      <p className="sfm-help">
+        This preview contains estimated visible surfaces. Unseen walls and exact
+        measurements may be missing. Inspect the model before arranging furniture.
+      </p>
+
+      <div className="neural-room-dimensions">
+        <h4>03 / Room dimensions</h4>
+        <p className="muted">Enter approximate dimensions in meters. These are your estimates—not measurements automatically recovered from photos.</p>
+        <div className="neural-dims-row">
+          <label>Width <input type="number" min="1" max="20" step=".1"
+            value={width} onChange={e=>setWidth(Number(e.target.value))}/></label>
+          <label>Length <input type="number" min="1" max="20" step=".1"
+            value={length} onChange={e=>setLength(Number(e.target.value))}/></label>
+          <label>Height <input type="number" min="1" max="20" step=".1"
+            value={height} onChange={e=>setHeight(Number(e.target.value))}/></label>
+        </div>
+        <button className="primary" onClick={()=>void openEditor()}
+          disabled={busy||analyzing||job.analysis_status!=="completed"||
+            [width,length,height].some(v=>!Number.isFinite(v)||v<1||v>20)}>
+          {analyzing?"Preparing room layout…":"Open 3D room studio"}
+        </button>
+        {job.analysis_status==="failed"&&<p className="error-msg">
+          Could not identify a reliable floor: {job.analysis_error||"insufficient surface geometry"}.
+          The 3D preview remains available; try better-connected photos.
+        </p>}
       </div>
-      <p className="sfm-help">These surfaces come from learned depth and estimated poses. They are not a verified complete-room mesh. Select a real floor and physically measured reference before generating an editable layout.</p>
-      <RoomUnderstandingPanel denseId={job.id} modelKind="neural" onApplyRoom={onApplyRoom}/>
+      <details className="neural-advanced">
+        <summary>Technical details and calibration</summary>
+        <p className="muted">
+          {job.metrics.observed_vertices.toLocaleString()} reconstructed points;
+          {" "}{job.metrics.visible_triangles.toLocaleString()} visible triangles;
+          {" "}{job.metrics.device} inference;
+          {" "}{job.metrics.inference_and_export_seconds}s processing.
+          Batch alignment error: {job.metrics.max_alignment_error??"not measured"}.
+        </p>
+        <a href={API+"/neural/"+job.id+"/point-cloud.ply"} download="room-scan.ply">
+          Export point cloud
+        </a>
+        <p className="muted">
+          For precise scale, use measured reference points and floor confirmation in
+          the advanced room calibration workflow.
+        </p>
+      </details>
     </>}
+    {error&&<p className="error-msg" role="alert">{error}</p>}
   </section>;
 }
