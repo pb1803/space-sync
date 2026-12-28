@@ -174,3 +174,20 @@ def test_neural_analysis_calibrated_room_provenance(monkeypatch):
     saved=client.post("/rooms",json=room)
     assert saved.status_code==201,saved.text
     assert client.get(f"/rooms/{saved.json()['id']}").json()["source"]["model_kind"]=="neural"
+
+
+def test_twelve_photo_upload_uses_every_view_without_manual_selection(monkeypatch):
+    cap=make_capture(12)
+    monkeypatch.setattr(main,"model_available",lambda:True)
+
+    class Deferred:
+        def submit(self,fn,*args):return None
+
+    monkeypatch.setattr(neural_jobs,"EXECUTOR",Deferred())
+    response=client.post(f"/captures/{cap['id']}/neural")
+    assert response.status_code==202,response.text
+    job=response.json()
+    assert job["model"]=="small"
+    assert len(job["indices"])==12
+    assert job["indices"]==list(range(12))
+    assert job["status"]=="queued"
