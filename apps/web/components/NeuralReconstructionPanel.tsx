@@ -173,10 +173,16 @@ export default function NeuralReconstructionPanel({
             [width,length,height].some(v=>!Number.isFinite(v)||v<1||v>20)}>
           {analyzing?"Preparing room layout…":"Open 3D room studio"}
         </button>
-        {job.analysis_status==="failed"&&<p className="error-msg">
-          Could not identify a reliable floor: {job.analysis_error||"insufficient surface geometry"}.
-          The 3D preview remains available; try better-connected photos.
-        </p>}
+        {job.analysis_status==="failed"&&<div className="error-msg">
+          <p>Could not identify a reliable floor: {job.analysis_error||"insufficient surface geometry"}.</p>
+          <p>We can still open a manually sized room, but it will not be represented as an automatically reconstructed room.</p>
+          <button onClick={()=>onApplyRoom?.({
+            name:"Manual room layout",width,length,height,items:[],
+          })} disabled={busy||
+            [width,length,height].some(v=>!Number.isFinite(v)||v<1||v>20)}>
+            Open manual room editor
+          </button>
+        </div>}
       </div>
       <details className="neural-advanced">
         <summary>Technical details and calibration</summary>
