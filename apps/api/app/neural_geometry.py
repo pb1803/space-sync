@@ -16,6 +16,7 @@ import time
 import cv2
 import numpy as np
 from .batch_fusion import overlapping_batches, align_batch, AlignmentError
+from .neural_evals import evaluate_batch
 
 MODEL_IDS = {"small":"depth-anything/DA3-SMALL","base":"depth-anything/DA3-BASE"}
 MAX_INTERACTIVE_VIEWS=16
@@ -186,6 +187,7 @@ def generate_neural_scene(
     rgbs=[]
     face_count=0
     alignment_stats=[]
+    reprojection_evals=[]
     for batch_index,indices in enumerate(batches):
         progress(f"Reconstructing photo group {batch_index+1}/{len(batches)}",
                  12+int(55*batch_index/max(len(batches),1)))
@@ -224,6 +226,16 @@ def generate_neural_scene(
             (len(indices),3,4),(len(indices),4,4)
         ):
             raise NeuralError("DA3 predicted camera matrices have inconsistent sizes")
+        try:
+            if getattr(pred,"intrinsics",None) is not None and getattr(pred,"extrinsics",None) is not None:
+                report=evaluate_batch(pred)
+                report["batch_number"]=batch_index+1
+                reprojection_evals.append(report)
+        except (ValueError, cv2.error, np.linalg.LinAlgError) as exc:
+            reprojection_evals.append({
+                "batch_number":batch_index+1,
+                "status":"evaluation_failed","error":str(exc)[:200],
+            })
         current:dict[int,np.ndarray]={}
         per_view:dict[int,tuple[np.ndarray,np.ndarray,np.ndarray]]={}
         for local_i,global_i in enumerate(indices):
@@ -285,6 +297,14 @@ def generate_neural_scene(
         "inference_batches":len(batches),
         "batch_indices":batches,
         "alignment_evaluations":alignment_stats,
+        "reprojection_evaluations":reprojection_evals,
+        "median_view_reprojection_px":(
+            round(float(np.median([
+                r["median_reprojection_px"] for r in reprojection_evals
+                if isinstance(r.get("median_reprojection_px"),(float,int))
+            ])),2) if any(isinstance(r.get("median_reprojection_px"),(float,int))
+                         for r in reprojection_evals) else None
+        ),
         "max_alignment_error":max(
             (x["relative_alignment_rmse"] for x in alignment_stats),default=0,
         ),
