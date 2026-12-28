@@ -1,7 +1,7 @@
 """Lightweight geometric overlap preflight for room photo sets.
 
 A sharp photo is not enough for multi-view reconstruction. This heuristic graph
-identifies images that share RANSAC-verified ORB correspondences. Links can arise
+identifies images that share RANSAC-verified SIFT correspondences. Links can arise
 from pure rotation or planar texture, so this does NOT certify usable camera
 baseline or guarantee COLMAP registration.
 """
@@ -23,7 +23,7 @@ def _load_features(path: Path):
     if max(h, w) > 900:
         f = 900 / max(h, w)
         img = cv2.resize(img, (round(w * f), round(h * f)), interpolation=cv2.INTER_AREA)
-    detector = cv2.ORB_create(nfeatures=1800, fastThreshold=12)
+    detector = cv2.SIFT_create(nfeatures=3500, contrastThreshold=.008)
     keys, des = detector.detectAndCompute(img, None)
     return keys, des
 
@@ -35,7 +35,7 @@ def _inliers(a, b, bf) -> tuple[int, int]:
         return 0, 0
     matches = bf.knnMatch(ad, bd, k=2)
     good = [pair[0] for pair in matches
-            if len(pair) == 2 and pair[0].distance < .77 * pair[1].distance]
+            if len(pair) == 2 and pair[0].distance < .75 * pair[1].distance]
     if len(good) < 12:
         return len(good), 0
     p1 = np.float32([ak[m.queryIdx].pt for m in good])
@@ -43,7 +43,7 @@ def _inliers(a, b, bf) -> tuple[int, int]:
     try:
         _, mask = cv2.findFundamentalMat(
             p1, p2, cv2.FM_RANSAC, ransacReprojThreshold=2.0,
-            confidence=.99, maxIters=1400,
+            confidence=.99, maxIters=1000,
         )
     except cv2.error:
         return len(good), 0
@@ -65,7 +65,7 @@ def assess_capture_overlap(frame_paths: list[Path]) -> dict:
         raise CaptureError("Photo overlap report supports up to 30 frames")
     features = [_load_features(path) for path in frame_paths]
     connections: list[set[int]] = [set() for _ in range(n)]
-    bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=False)
+    bf = cv2.BFMatcher(cv2.NORM_L2, crossCheck=False)
     links = []
     for i in range(n):
         for j in range(i+1, n):
@@ -122,7 +122,7 @@ def assess_capture_overlap(frame_paths: list[Path]) -> dict:
         "connected_components": len(components),
         "recommendations": warnings,
         "note": (
-            "ORB+fundamental-matrix links are a heuristic for shared visual geometry. "
+            "SIFT+fundamental-matrix links are a heuristic for shared visual geometry. "
             "Even a connected graph can represent camera rotation without translation; "
             "COLMAP registration and true mesh quality must still be validated."
         ),
