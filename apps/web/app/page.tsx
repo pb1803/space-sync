@@ -39,7 +39,7 @@ export default function Home(){
  const [future,setFuture]=useState<Layout[]>([]);
  const [selected,setSelected]=useState<string|null>(null);
  const [mode,setMode]=useState<"translate"|"rotate">("translate");
- const [tab,setTab]=useState<"editor"|"capture">("editor");
+ const [tab,setTab]=useState<"editor"|"capture">("capture");
  const [reconstructedMesh,setReconstructedMesh]=useState<string|null>(null);
  const [showScanOverlay,setShowScanOverlay]=useState(true);
  const [notice,setNotice]=useState("");
@@ -157,7 +157,7 @@ export default function Home(){
    <main className="main">
      <header className="header"><div><div className="eyebrow">SPACE SYNC / {tab==="editor"?"3D STUDIO":"CAPTURE STUDIO"}</div>
        <h1>{tab==="editor"?"Design your space":"Capture your space"}<span className="brand-dot">.</span></h1>
-       <p className="muted">{tab==="editor"?"A fresh perspective on the room you call yours.":"Start with real photos and turn them into structured visual data."}</p></div>
+       <p className="muted">{tab==="editor"?"Arrange furniture and review your scanned space.":"Upload photos. Generate a 3D room. Arrange furniture."}</p></div>
        {tab==="editor"&&<div className="header-actions">
          <button onClick={()=>fileRef.current?.click()}>Import JSON</button>
          <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={e=>{void importJSON(e.target.files?.[0]);e.target.value="";}}/>
@@ -171,7 +171,7 @@ export default function Home(){
        onApplyRoom={(room)=>{
          if(!isLayout(room)){setNotice("Generated room dimensions are invalid.");return;}
          commit(room);setSelected(null);setReconstructedMesh(null);setShowScanOverlay(true);setTab("editor");
-         setNotice("Editable room created from the scan. Verify dimensions before decorating. Use Save to database to keep it.");
+         setNotice("Editable room created. Dimensions are approximate; verify the scan overlay and use Save to database.");
        }}
      />:<>
        {reconstructedMesh?<ReconstructedRoomView denseId={reconstructedMesh} onClose={()=>setReconstructedMesh(null)}/>:<section className="editor">
