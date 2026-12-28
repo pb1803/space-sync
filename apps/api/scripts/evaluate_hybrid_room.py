@@ -133,6 +133,15 @@ def main() -> int:
             capture, capture_dir, sparse_root, not args.cpu_sift, progress
         )
         report["camera_quality"] = camera_quality(sfm_result)
+        registered_names = {pose["filename"] for pose in sfm_result["camera_poses"]}
+        report["camera_quality"]["registered_photo_names"] = sorted(registered_names)
+        report["camera_quality"]["unregistered_photo_names"] = sorted(
+            frame["filename"] for frame in capture["frames"]
+            if frame["filename"] not in registered_names
+        )
+        report["camera_quality"]["source_photo_mapping"] = {
+            f"frame-{i:03d}.jpg": photo.name for i, photo in enumerate(photos)
+        }
         report["sparse_model"] = str(sparse_root / "model_txt")
         save()
         if report["camera_quality"]["status"] != "pass" and not args.force_dense:
