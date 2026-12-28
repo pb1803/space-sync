@@ -1,0 +1,39 @@
+{
+  "dataset": "Twelve original user-provided photographs of one living room (not a public benchmark)",
+  "date": "2026-12-28",
+  "evaluated_in": "assistant CPU/OpenCV environment; no DA3 pretrained model weights or NVIDIA CUDA GPU present",
+  "method": "SIFT max 3500 features per view, 900px side, ratio<0.75, F-matrix RANSAC 2px, >=18 verified inliers",
+  "image_count": 12,
+  "verified_image_pairs": 35,
+  "connected_groups_1based": [
+    [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ]
+  ],
+  "isolated_frame_count": 0,
+  "top_geometric_pair_inliers": [
+    1331,
+    1329,
+    982,
+    890,
+    811,
+    729,
+    724,
+    603
+  ],
+  "comparison": "Older ORB diagnostic split the same 12 photos into 3 groups. These methods are not directly comparable at different feature/ransac parameters.",
+  "real_colmap_registration": "7/12 registered, 1587 points in user local report",
+  "real_pretrained_DA3_test": "NOT EXECUTED: local test environment has CPU-only torch and no installed weights",
+  "conclusion": "Photo pair connectivity is possible with SIFT, but says nothing about recovered 3D geometry, pose correctness, or scene accuracy."
+}
