@@ -109,3 +109,26 @@
 .neural-metrics{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:12px;color:#63748a}
 .neural-metrics a{padding:9px 12px;background:#edf3ff;border-radius:8px;color:#245ba7;text-decoration:none;font-weight:700}
 @media(max-width:680px){.neural-panel{padding:15px}.neural-controls{grid-template-columns:1fr}.neural-frame-list{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* MVP-first capture view: three actions, no exposed research controls */
+.capture-simplified{max-width:1020px;margin:0 auto}
+.capture-simplified .simple-upload{max-width:100%;padding:20px}
+.capture-simplified .dropzone{padding:28px 18px;min-height:145px}
+.capture-simplified .capture-results{margin-top:18px}
+.simple-frame-strip{display:flex;gap:8px;overflow-x:auto;padding:3px 0 11px}
+.simple-frame-strip img{width:85px;height:75px;flex:0 0 85px;object-fit:cover;border-radius:8px;border:1px solid #dce5f1}
+.capture-simplified .neural-panel{background:#fff;margin:14px 0;padding:21px}
+.capture-simplified .neural-panel .sfm-head{margin-bottom:0}
+.neural-result-head{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px}
+.neural-advanced{margin:8px 0;color:#51647e;font-size:12px}
+.neural-advanced summary{cursor:pointer;padding:8px 0}
+.neural-advanced .neural-controls{padding:8px 0}
+.neural-room-dimensions{padding:16px;border:1px solid #e0e8f4;border-radius:12px;background:#f8fbff}
+.neural-room-dimensions h4{font-size:15px;margin:0 0 8px}
+.neural-dims-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.neural-dims-row label{display:flex;flex-direction:column;gap:5px;color:#51647e;font-size:12px}
+.neural-dims-row input{max-width:150px;min-width:0;background:white;padding:10px;border:1px solid #d2deee;border-radius:8px;font:inherit;color:#27364d}
+.advanced-toggle{margin-top:8px;border:none;background:transparent;color:#60738b;font-size:12px;text-decoration:underline;cursor:pointer}
+.compact-history{margin-top:24px}
+.compact-history .history-list{max-height:120px;overflow:auto}
+@media(max-width:640px){.capture-simplified .neural-panel{padding:14px}.neural-dims-row{gap:6px}.simple-frame-strip img{width:70px;height:65px;flex-basis:70px}}
