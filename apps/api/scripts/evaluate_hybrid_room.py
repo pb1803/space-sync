@@ -86,6 +86,36 @@ def prepare_capture(photos: list[Path], workdir: Path) -> tuple[dict, Path]:
     return capture, capture_dir
 
 
+def export_room_shell(proposal: dict, destination: Path) -> None:
+    """Export editable room *envelope*, not photogrammetric object geometry.
+
+    Uses user-estimated dimensions after explicit floor-plane confirmation.
+    Editor coordinates: X width, Y vertical, Z length, origin at room center.
+    """
+    import trimesh
+    width = float(proposal["width"])
+    length = float(proposal["length"])
+    height = float(proposal["height"])
+    if not all(math.isfinite(v) and 1 <= v <= 20 for v in (width, length, height)):
+        raise ValueError("Room dimensions must be finite and within 1–20 meters")
+    thickness = .06
+    specs = [
+        ((width, thickness, length), (0, -thickness / 2, 0), [220, 208, 183, 255]),
+        ((thickness, height, length), (-width / 2, height / 2, 0), [229, 225, 218, 255]),
+        ((thickness, height, length), (width / 2, height / 2, 0), [229, 225, 218, 255]),
+        ((width, height, thickness), (0, height / 2, -length / 2), [236, 232, 223, 255]),
+        ((width, height, thickness), (0, height / 2, length / 2), [236, 232, 223, 255]),
+    ]
+    scene = trimesh.Scene()
+    for index, (extents, center, rgba) in enumerate(specs):
+        mesh = trimesh.creation.box(extents=extents)
+        mesh.apply_translation(center)
+        mesh.visual.vertex_colors = rgba
+        scene.add_geometry(mesh, geom_name=f"room_surface_{index}")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    scene.export(str(destination), file_type="glb")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate real COLMAP-to-room reconstruction")
     parser.add_argument("--photos", type=Path, required=True)
@@ -181,6 +211,8 @@ def main() -> int:
                     json.dumps(draft, indent=2), encoding="utf-8"
                 )
                 report["editable_room_proposal"] = "editable-room-proposal.json"
+                export_room_shell(draft["proposal"], args.out / "editable-room-shell.glb")
+                report["editable_room_shell_glb"] = "editable-room-shell.glb"
                 report["status"] = "room_proposal_user_review_required"
             elif all(v is not None for v in dimensions):
                 report["next_action"] = (
