@@ -23,7 +23,7 @@ Space Sync combines a practical, editable 3D room studio with a computer-vision 
 
 ## Project preview
 
-**Primary live demonstration:** run locally and open `http://localhost:3000`. The app has two tabs:
+**Primary live demonstration:** run locally and open `http://localhost:3000`. The app opens in Room Capture and has two tabs:
 
 | 3D Room Studio | Room Capture |
 | --- | --- |
@@ -41,7 +41,7 @@ Screenshots from the real working application will be added **after capture from
 | Capture geometry quality | ORB fundamental-matrix verified overlap groups, sparse registration warnings, dense fragmentation indicators | Deterministic tests; overlap is heuristic |
 | COLMAP sparse / dense | Local CLI SIFT + SfM, PatchMatch GPU stereo, fusion, Open3D Poisson meshing, PLY/GLB | Endpoints implemented; real-room result previously **failed visual acceptance** |
 | Depth Anything V2 | One-photo relative-depth, photo-textured **2.5D** visualization | Optional pretrained weights, real native test pending |
-| Depth Anything 3 | Small/Base local inference adapter, predicted camera poses/depth, observed-surface GLB + PLY; max six views in a jointly aligned batch | CPU mathematics/API tests passed; real GPU inference/quality unverified |
+| Depth Anything 3 | Small/Base local inference adapter, predicted camera poses/depth, observed-surface GLB + PLY; up to sixteen ordered photos in overlapping four-view batches with robust similarity alignment | CPU mathematics/API tests passed; real GPU inference/quality unverified |
 | Structured room proposal | Geometric plane candidates → user selects floor → measures a reference → reviews a rectangular room → editor overlay | User-guided; **not automatic semantic floorplan extraction** |
 | Local processing jobs | SQLite job metadata, one in-process GPU worker, interrupted-job recovery on API restart | Test coverage for job lifecycle and restart |
 
@@ -49,7 +49,7 @@ Screenshots from the real working application will be added **after capture from
 
 - One photograph shows only one viewpoint. Depth estimates can create a *plausible visible surface*, not the unseen sides of a room.
 - Neural models are **pretrained third-party models**; Space Sync does not claim to have trained DA3.
-- Neural Small/Base currently processes **1–6 views** jointly; 12–30 photos are **not globally stitched**.
+- Neural Small/Base now accepts **up to 16 ordered photographs** in overlapping four-photo batches (two shared frames per batch). Each batch is aligned by robust 3D similarity fitting; inconsistent batches fail rather than appearing as one correctly reconstructed room. This is **not global bundle adjustment** and visual fidelity still needs native tests.
 - Users must confirm the floor and supply one physical measurement; walls and furniture are not autonomously recognized and converted to independent editable meshes.
 - No third-party service receives your room images during local inference. Initial pretrained model download and dependency installation do use the internet.
 
@@ -103,9 +103,15 @@ GitHub Actions on push/PR uses Python 3.12 and Node 22 to run backend pytest (in
 
 [Review GitHub Actions](https://github.com/pb1803/space-sync/actions). Test counts and current status must be read from the corresponding run; do not infer them from badges.
 
+### Real-photo image matching diagnostic
+
+A new OpenCV SIFT evaluation was run against the user's **12 actual room photographs**: **35 geometrically verified image pairs, all 12 connected, zero isolated views**. These results were produced locally without publicizing private room photos. This improves upon the earlier ORB heuristic that split the same images, but **does not prove camera poses or a 3D model are correct**.
+
+[Observed data](evals/data/real_room_sift_2026-12-28.json) · [Reproducible script](evals/evaluate_room_photos.py)
+
 ### Reproducible Small/Base benchmark
 
-The evaluation scripts record **actual** image counts, compute times, PyTorch CUDA memory use, pose shapes and failures. Results are intentionally **pending until executed on the 6 GB laptop**.
+The evaluation scripts record **actual** image counts, compute times, PyTorch CUDA memory use, pose shapes, **cross-view 3D reprojection residuals**, and failures. Pretrained DA3 **GPU/model results are still pending** because the model weights and target RTX 3050 were not available in the evaluation environment. The SIFT image-matching diagnostic is already measured separately.
 
 ```powershell
 cd apps/api
@@ -116,6 +122,10 @@ python evals/summarize_da3.py apps/api/da3-benchmark/results.json apps/api/da3-b
 ```
 
 Use the **same connected image sequence** and model input resolution for fair comparison. See [evaluation protocol](evals/README.md) and [model installation](docs/hybrid-neural-pipeline.md). Do not compare raw COLMAP sparse point count to neural point count as if they were accuracy scores.
+
+### One-command reconstruction quality check (after installing DA3)
+
+From `apps/api`, run `.\\.venv\\Scripts\\python.exe scripts\\evaluate_room_model.py --photos "uploads\\<capture-id>" --out room-evaluation`. It processes 10–12 photographs through overlapping inference windows and writes a GLB, a PLY and `evaluation.json` containing actual GPU memory, batch alignment and cross-view reprojection metrics or an actionable error. Examine the mesh before calling it a successful reconstruction.
 
 ## Quick start
 
@@ -168,9 +178,9 @@ npm run build
 
 1. Open **3D Room Studio**, set dimensions and use **Add furniture**. Move/rotate a selected object; verify that placements crossing the wall or another object are rejected.
 2. Press **Ctrl+Z** to undo; use JSON export/import or **Save to database** and reload it. This is the reliable local-demo workflow.
-3. Optionally open **Room Capture** and upload 1–30 images or one video. Check actual image overlap rather than only sharpness.
-4. For experimental reconstruction, select the neural DA3 path (after installing the official model), or run legacy COLMAP. Review depth and geometry warnings rather than assuming the mesh is complete.
-5. If enough room surfaces are recovered, select the actual floor, pick two points of known separation, enter their **measured meters**, and confirm the estimated room dimensions. A translucent scanned reference can be toggled in the editor.
+3. The app now opens in **Room Capture**: upload 10–12 photos of the same room, choose **Generate 3D room**, review the scanned preview, enter approximate dimensions and select **Open 3D room studio**.
+4. **Advanced diagnostics** contains the legacy COLMAP, single-photo depth and photo-overlap tools. The main screen is deliberately limited to upload → generate → adjust dimensions → arrange furniture.
+5. For accurate scale, use measured reference points and floor confirmation in the advanced calibration workflow. The quick editable plan uses **user-entered approximate dimensions**, not automatically inferred metric measurements.
 
 ## Repository layout
 
