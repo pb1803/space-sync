@@ -15,9 +15,11 @@ import time
 
 import cv2
 import numpy as np
+from .batch_fusion import overlapping_batches, align_batch, AlignmentError
 
 MODEL_IDS = {"small":"depth-anything/DA3-SMALL","base":"depth-anything/DA3-BASE"}
-MAX_INTERACTIVE_VIEWS=6
+MAX_INTERACTIVE_VIEWS=16
+NEURAL_BATCH_SIZE=4
 MAX_IMAGE_RES=448
 
 
@@ -146,116 +148,161 @@ def generate_neural_scene(
     photo_paths:list[Path], output:Path, model_name:str,
     resolution:int, progress=lambda stage,percent:None,
 ) -> dict:
+    """Process a full ordered photo set in 4-view overlapping DA3 windows.
+
+    Runs only one inference batch at a time, aligns common images in 3D and
+    exports a single viewable GLB. This enables 10–12 view processing on
+    limited hardware without claiming seamless or accurate reconstruction.
+    """
     if model_name not in MODEL_IDS:
         raise NeuralError("Select DA3 Small or Base")
     if not 1 <= len(photo_paths) <= MAX_INTERACTIVE_VIEWS:
-        raise NeuralError(f"Interactive inference supports 1–{MAX_INTERACTIVE_VIEWS} views per single aligned batch. Use benchmarking before expanding.")
+        raise NeuralError(f"Use 1–{MAX_INTERACTIVE_VIEWS} photographs")
     if resolution not in (336,392,448):
         raise NeuralError("Resolution must be 336, 392 or 448 pixels")
     if any(not path.is_file() for path in photo_paths):
-        raise NeuralError("Capture frame is missing")
+        raise NeuralError("A source photograph is missing")
     try:
         import torch
         import trimesh
     except ImportError as exc:
-        raise NeuralError("Install PyTorch, trimesh and the official depth_anything_3 package") from exc
+        raise NeuralError("Install PyTorch, trimesh and official Depth Anything 3") from exc
     start=time.perf_counter()
-    progress("Loading local DA3 checkpoint",8)
+    progress("Loading 3D model on this computer",5)
     try:
         model,device=_load_model(model_name)
     except Exception as exc:
         raise NeuralError(f"Could not load {MODEL_IDS[model_name]}: {exc}") from exc
     output.mkdir(parents=True,exist_ok=True)
     if device=="cuda":
+        torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats()
-    progress("Estimating depth and camera poses",30)
-    try:
-        with torch.inference_mode():
-            pred=model.inference(
-                image=[str(p) for p in photo_paths],
-                process_res=resolution, export_dir=None,
-            )
-        if device=="cuda":
-            torch.cuda.synchronize()
-    except (RuntimeError,MemoryError) as exc:
-        if device=="cuda":
-            torch.cuda.empty_cache()
-        raise NeuralError(
-            f"DA3 inference could not fit this batch: {str(exc)[:600]}. "
-            "Use Small / 336px / fewer views (1, 2, 4)."
-        ) from exc
-    depth=np.asarray(pred.depth)
-    colors=np.asarray(pred.processed_images)
-    Ks=getattr(pred,"intrinsics",None)
-    Es=getattr(pred,"extrinsics",None)
-    confidence=getattr(pred,"conf",None)
-    n=len(photo_paths)
-    if depth.ndim!=3 or depth.shape[0]!=n or colors.shape[:3]!=depth.shape:
-        raise NeuralError(f"DA3 provided incompatible image/depth shapes: {depth.shape}, {colors.shape}")
-    if Ks is None or Es is None:
-        if n!=1:
-            raise NeuralError("DA3 did not estimate multi-view poses; cannot align the photographs")
-        h,w=depth.shape[1:]
-        Ks=np.array([[[.9*w,0,w/2],[0,.9*w,h/2],[0,0,1]]],dtype=np.float64)
-        Es=np.array([np.column_stack([np.eye(3),np.zeros(3)])])
-    Ks=np.asarray(Ks)
-    Es=np.asarray(Es)
-    if Ks.shape!=(n,3,3) or Es.shape not in ((n,3,4),(n,4,4)):
-        raise NeuralError(f"Inconsistent predicted camera poses: {Es.shape}, {Ks.shape}")
-    if not np.isfinite(depth).all() or np.nanmedian(depth)<=0:
-        raise NeuralError("Predicted depth contains invalid or negative distances")
-    progress("Projecting multi-view depth into shared 3D space",67)
+    batches=overlapping_batches(len(photo_paths), NEURAL_BATCH_SIZE, 2)
+    # Store only final aligned vertices for the overlapping views, and avoid
+    # retaining all predicted depth tensors across GPU windows.
+    aligned_views:dict[int,np.ndarray]={}
     scene=trimesh.Scene()
     clouds=[]
     rgbs=[]
     face_count=0
-    for i in range(n):
-        verts,faces,rgba=project_depth_view(
-            depth[i], colors[i], Ks[i], Es[i],
-            confidence[i] if confidence is not None else None,
-        )
-        face_count+=len(faces)
-        visible=np.unique(faces.reshape(-1))
-        clouds.append(verts[visible])
-        rgbs.append(rgba[visible,:3])
-        triangle_mesh=trimesh.Trimesh(vertices=verts,faces=faces,
-                                     vertex_colors=rgba,process=False)
-        scene.add_geometry(triangle_mesh,geom_name=f"view_{i:02d}")
+    alignment_stats=[]
+    for batch_index,indices in enumerate(batches):
+        progress(f"Reconstructing photo group {batch_index+1}/{len(batches)}",
+                 12+int(55*batch_index/max(len(batches),1)))
+        try:
+            with torch.inference_mode():
+                pred=model.inference(
+                    image=[str(photo_paths[i]) for i in indices],
+                    process_res=resolution, export_dir=None,
+                )
+            if device=="cuda":
+                torch.cuda.synchronize()
+        except (RuntimeError,MemoryError) as exc:
+            if device=="cuda":torch.cuda.empty_cache()
+            raise NeuralError(
+                f"Local DA3 could not process group {batch_index+1}: {str(exc)[:600]}. "
+                "Try Small at 336px, or provide photos with better overlap."
+            ) from exc
+        depth=np.asarray(pred.depth)
+        colors=np.asarray(pred.processed_images)
+        Ks=getattr(pred,"intrinsics",None)
+        Es=getattr(pred,"extrinsics",None)
+        confidence=getattr(pred,"conf",None)
+        if depth.ndim!=3 or depth.shape[0]!=len(indices) or colors.shape[:3]!=depth.shape:
+            raise NeuralError(
+                f"DA3 returned inconsistent processed imagery: {depth.shape}, {colors.shape}"
+            )
+        if Ks is None or Es is None:
+            if len(indices)>1:
+                raise NeuralError("DA3 did not return predicted multi-view camera poses")
+            h,w=depth.shape[1:]
+            Ks=np.array([[[.9*w,0,w/2],[0,.9*w,h/2],[0,0,1]]])
+            Es=np.array([np.column_stack([np.eye(3),np.zeros(3)])])
+        Ks=np.asarray(Ks)
+        Es=np.asarray(Es)
+        if Ks.shape!=(len(indices),3,3) or Es.shape not in (
+            (len(indices),3,4),(len(indices),4,4)
+        ):
+            raise NeuralError("DA3 predicted camera matrices have inconsistent sizes")
+        current:dict[int,np.ndarray]={}
+        per_view:dict[int,tuple[np.ndarray,np.ndarray,np.ndarray]]={}
+        for local_i,global_i in enumerate(indices):
+            verts,faces,rgba=project_depth_view(
+                depth[local_i],colors[local_i],Ks[local_i],Es[local_i],
+                confidence[local_i] if confidence is not None else None,
+            )
+            current[global_i]=verts
+            per_view[global_i]=(verts,faces,rgba)
+        if aligned_views:
+            try:
+                aligned,stats=align_batch(current,aligned_views)
+            except AlignmentError as exc:
+                raise NeuralError(
+                    f"Cannot join photo group {batch_index+1}: {exc}. "
+                    "Avoid jumping between opposite walls; capture intermediate views."
+                ) from exc
+            stats["batch_number"]=batch_index+1
+            stats["overlap_photo_indices"]=sorted(set(current)&set(aligned_views))
+            alignment_stats.append(stats)
+        else:
+            aligned=current
+        for global_i in indices:
+            if global_i in aligned_views:
+                continue
+            verts=aligned[global_i]
+            _,faces,rgba=per_view[global_i]
+            face_count+=len(faces)
+            visible=np.unique(faces.reshape(-1))
+            clouds.append(verts[visible])
+            rgbs.append(rgba[visible,:3])
+            mesh=trimesh.Trimesh(
+                vertices=verts,faces=faces,vertex_colors=rgba,process=False,
+            )
+            scene.add_geometry(mesh,geom_name=f"photo_{global_i:02d}")
+        # Keep common photo predictions aligned for the subsequent window.
+        aligned_views={i:aligned[i] for i in indices}
+        del pred,depth,colors,Ks,Es,confidence,per_view,current,aligned
+        if device=="cuda":
+            torch.cuda.empty_cache()
     merged=np.concatenate(clouds,axis=0)
     merged_rgb=np.concatenate(rgbs,axis=0)
     if len(merged)<200 or not np.isfinite(merged).all():
-        raise NeuralError("Predicted geometry did not produce enough finite 3D points")
-    progress("Writing observed surfaces and editable-scene inputs",90)
+        raise NeuralError("No usable 3D points could be reconstructed")
+    progress("Saving 3D room surfaces",87)
     glb=output/"observed-surfaces.glb"
     scene.export(str(glb),file_type="glb")
     if glb.stat().st_size<1000:
-        raise NeuralError("Observed-surface GLB export failed")
+        raise NeuralError("Generated 3D model is unexpectedly empty")
     _write_binary_ply(output/"predicted-cloud.ply",merged,merged_rgb)
-    # Copy to a standard point-cloud input name for the room-analysis pipeline.
     import shutil
     shutil.copyfile(output/"predicted-cloud.ply",output/"fused.ply")
-    if device=="cuda":
-        peak_mib=round(torch.cuda.max_memory_reserved()/1048576,1)
-    else:
-        peak_mib=None
-    summary={
-        "mode":"neural_multi_view",
+    peak_mib=(round(torch.cuda.max_memory_reserved()/1048576,1)
+              if device=="cuda" else None)
+    result={
+        "mode":"neural_multi_batch",
         "model":model_name,"model_id":MODEL_IDS[model_name],
-        "input_views":n,"process_resolution":resolution,
-        "device":device,"observed_vertices":int(len(merged)),
+        "input_views":len(photo_paths),"process_resolution":resolution,
+        "inference_batches":len(batches),
+        "batch_indices":batches,
+        "alignment_evaluations":alignment_stats,
+        "max_alignment_error":max(
+            (x["relative_alignment_rmse"] for x in alignment_stats),default=0,
+        ),
+        "device":device,
+        "observed_vertices":int(len(merged)),
         "visible_triangles":int(face_count),
         "inference_and_export_seconds":round(time.perf_counter()-start,2),
         "cuda_peak_reserved_mib":peak_mib,
-        "scene_scale":"arbitrary","world_orientation":"estimated",
-        "layout_status":"floor_selection_and_metric_calibration_required",
+        "scene_scale":"arbitrary",
+        "world_orientation":"estimated",
+        "layout_status":"user_review_required",
         "limitations":[
-            "Only surfaces observed in the supplied photographs are reconstructed.",
-            "Neural depth and camera poses can be inconsistent or contain invented geometry.",
-            "Output is uncalibrated; a measured reference is required for room dimensions.",
-            "Independent batches cannot be combined without global pose alignment.",
+            "DA3 is pretrained and scene geometry must be checked against the photos.",
+            "Overlapping batch alignment is an estimate; no global bundle adjustment is performed.",
+            "Occluded room surfaces are not observed, and room dimensions are not metric.",
+            "A verified floor and physical measurement are required for accurate editing.",
         ],
-        "confidence_available":confidence is not None,
     }
-    (output/"metrics.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
-    progress("Neural reconstruction ready for review",100)
-    return summary
+    (output/"metrics.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
+    progress("Room model generated for review",100)
+    return result
