@@ -20,6 +20,7 @@ export default function CaptureStudio({onOpenMesh,onApplyRoom}:{onOpenMesh?:(den
   const [history,setHistory]=useState<Capture[]>([]);
   const [active,setActive]=useState<Capture|null>(null);
   const [connection,setConnection]=useState<"checking"|"online"|"offline">("checking");
+  const [showAdvanced,setShowAdvanced]=useState(false);
   const refresh=useCallback(async()=>{
     try{
       const response=await fetch(API+"/captures");
@@ -78,49 +79,79 @@ export default function CaptureStudio({onOpenMesh,onApplyRoom}:{onOpenMesh?:(den
       await refresh();
     }catch{setError("Unable to delete capture");}
   }
-  return <section className="capture-shell">
+  return <section className="capture-shell capture-simplified">
     <div className="capture-top">
-      <div><div className="eyebrow">PHASE 3 / ROOM CAPTURE</div><h2>Bring your real space inside.</h2>
-      <p className="muted">Upload overlapping photos or a short room walkthrough. Space Sync extracts frames and checks clarity before reconstruction.</p></div>
-      <span className={"connection "+connection}>{connection==="online"?"API connected":connection==="offline"?"API offline":"Checking API"}</span>
-    </div>
-    <div className="capture-grid">
-      <div className="capture-card">
-        <div className="eyebrow">01 / SELECT SOURCE</div>
-        <div className="dropzone" onClick={()=>!busy&&input.current?.click()} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" ")input.current?.click();}}>
-          <div className="upload-symbol">↑</div><strong>Choose photos or a walkthrough video</strong>
-          <p>JPG, PNG, WebP · MP4, MOV, WebM</p><small>Multiple photos or one video · Local processing only</small>
-          <input ref={input} type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm" hidden onChange={e=>choose(e.target.files)}/>
-        </div>
-        {files.length>0&&<div className="selected-files"><strong>{files.length} file{files.length>1?"s":""} selected</strong><div className="file-items">{files.slice(0,8).map((f,i)=><div key={i}><span>{f.name}</span><span className="muted">{formatBytes(f.size)}</span></div>)}{files.length>8&&<p className="muted">+ {files.length-8} more files</p>}</div></div>}
-        <div className="upload-actions">
-          <button className="primary" disabled={!files.length||busy||connection==="offline"} onClick={upload}>{busy?"Processing…":"Analyze room capture"}</button>
-          {busy&&<button onClick={()=>xhrRef.current?.abort()}>Cancel</button>}
-          {files.length>0&&!busy&&<button onClick={()=>{setFiles([]);if(input.current)input.current.value="";}}>Clear</button>}
-        </div>
-        {busy&&<div className="progress-wrap"><div className="progress-track"><div style={{width:progress+"%"}}/></div><p className="muted">Uploaded {progress}% · Frame extraction may continue after transfer.</p></div>}
-        {error&&<div className="error-msg" role="alert">{error}</div>}
+      <div><div className="eyebrow">SPACE SYNC / ROOM SCAN</div>
+        <h2>Turn room photos into 3D.</h2>
+        <p className="muted">Upload 10–12 overlapping photos from different positions. Generate the room, then arrange your furniture.</p>
       </div>
-      <div className="capture-card guide-card"><div className="eyebrow">02 / CAPTURE GUIDE</div><h3>Better input, better reconstruction.</h3>
-        <ol><li>Walk slowly around the room, keeping walls and corners visible.</li><li>Capture each area from overlapping angles (roughly 60–80% overlap).</li><li>Turn on the lights, avoid strong reflections and motion blur.</li><li>Include floor-to-wall and wall-to-ceiling boundaries.</li><li>For actual 3D, start with 20–30 sequential, overlapping images from different camera positions. A single image can only create a 2.5D AI view.</li></ol>
-        <div className="guide-note">Photos are processed on your local FastAPI machine. Optional single-photo AI downloads model weights once, then runs locally.</div>
-      </div>
+      <span className={"connection "+connection}>
+        {connection==="online"?"Local processing ready":connection==="offline"?"Start local API":"Connecting…"}
+      </span>
     </div>
-    {active&&<div className="capture-results">
-      <div className="results-heading"><div><div className="eyebrow">03 / PREPROCESSING RESULT</div><h3>{active.frame_count} frames ready for reconstruction</h3><p className="muted">Source: {active.source_type} · Status: {active.status}. Preprocessed frames are ready. Use Phase 4 below to estimate camera poses and sparse points.</p></div><button onClick={()=>void remove(active.id)}>Delete capture</button></div>
-      <div className="frame-grid">{active.frames.map((frame,i)=><div className="frame-card" key={frame.filename}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={API+frame.preview_url} alt={"Extracted room frame "+(i+1)} loading="lazy"/>
-        <div className="frame-meta"><strong>Frame {i+1}</strong>{frame.timestamp_seconds!==null&&<span>{frame.timestamp_seconds}s</span>}</div>
-        <div className="frame-details">{frame.width}×{frame.height} · Sharpness {Math.round(frame.sharpness)}</div>
-        {frame.warnings.map(w=><p className="frame-warning" key={w}>⚠ {w}</p>)}
-        {!frame.warnings.length&&<p className="frame-good">Basic sharpness / exposure checks passed · overlap not verified</p>}
-      </div>)}</div>
-      <OverlapReport captureId={active.id}/>
-      <NeuralReconstructionPanel captureId={active.id} frames={active.frames} onApplyRoom={onApplyRoom}/>
-      <SinglePhotoPanel captureId={active.id} frames={active.frames}/>
-      <ReconstructionPanel captureId={active.id} frameCount={active.frame_count} onOpenMesh={onOpenMesh} onApplyRoom={onApplyRoom}/>
+
+    <div className="capture-card simple-upload">
+      <div className="eyebrow">01 / ADD PHOTOS</div>
+      <div className="dropzone" onClick={()=>!busy&&input.current?.click()}
+        role="button" tabIndex={0}
+        onKeyDown={e=>{if(e.key==="Enter"||e.key===" ")input.current?.click();}}>
+        <div className="upload-symbol">↑</div>
+        <strong>Select room photos</strong>
+        <p>10–12 overlapping JPG, PNG or WebP photos recommended</p>
+        <small>Or one slow walkthrough video · Processed locally</small>
+        <input ref={input} type="file" hidden multiple
+          accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm"
+          onChange={e=>choose(e.target.files)}/>
+      </div>
+      {files.length>0&&<p className="muted">
+        {files.length} file{files.length===1?"":"s"} selected · {formatBytes(files.reduce((n,f)=>n+f.size,0))}
+      </p>}
+      <div className="upload-actions">
+        <button className="primary" disabled={!files.length||busy||connection==="offline"} onClick={upload}>
+          {busy?"Preparing photos…":"Continue"}
+        </button>
+        {busy&&<button onClick={()=>xhrRef.current?.abort()}>Cancel</button>}
+        {files.length>0&&!busy&&<button onClick={()=>{
+          setFiles([]);if(input.current)input.current.value="";
+        }}>Clear</button>}
+      </div>
+      {busy&&<div className="progress-wrap"><div className="progress-track">
+        <div style={{width:progress+"%"}}/></div>
+        <p className="muted">{progress}% uploaded</p></div>}
+      {error&&<div role="alert" className="error-msg">{error}</div>}
+    </div>
+
+    {active&&<section className="capture-results">
+      <div className="results-heading">
+        <div><div className="eyebrow">PHOTOS READY</div>
+          <h3>{active.frame_count} room views uploaded</h3></div>
+        <button onClick={()=>void remove(active.id)}>Delete</button>
+      </div>
+      <div className="simple-frame-strip">{active.frames.slice(0,12).map((f,i)=>
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img key={f.filename} src={API+f.preview_url} alt={"Room photo "+(i+1)} loading="lazy"/>)}
+      </div>
+      <NeuralReconstructionPanel captureId={active.id} frames={active.frames}
+        onApplyRoom={onApplyRoom}/>
+      <button className="advanced-toggle" onClick={()=>setShowAdvanced(v=>!v)}
+        aria-expanded={showAdvanced}>
+        {showAdvanced?"Hide advanced reconstruction tools":"Advanced diagnostics (optional)"}
+      </button>
+      {showAdvanced&&<div className="advanced-capture">
+        <OverlapReport captureId={active.id}/>
+        <SinglePhotoPanel captureId={active.id} frames={active.frames}/>
+        <ReconstructionPanel captureId={active.id} frameCount={active.frame_count}
+          onOpenMesh={onOpenMesh} onApplyRoom={onApplyRoom}/>
+      </div>}
+    </section>}
+
+    {history.length>0&&<div className="capture-history compact-history">
+      <div className="eyebrow">PREVIOUS UPLOADS</div>
+      <div className="history-list">{history.map(c=>
+        <button key={c.id} className={active?.id===c.id?"active":""}
+          onClick={()=>setActive(c)}>
+          {c.source_type==="video"?"Video":"Photos"} · {c.frame_count} views
+        </button>)}</div>
     </div>}
-    {history.length>0&&<div className="capture-history"><div className="eyebrow">PREVIOUS CAPTURES</div><div className="history-list">{history.map(c=><button className={active?.id===c.id?"active":""} key={c.id} onClick={()=>setActive(c)}>{c.source_type==="video"?"Video":"Photos"} · {c.frame_count} frames <span className="muted">{c.id.slice(0,8)}</span></button>)}</div></div>}
   </section>;
 }
