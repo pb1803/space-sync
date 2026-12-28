@@ -641,6 +641,8 @@ def neural_capabilities():
         "models": MODEL_IDS,
         "recommended": "small",
         "max_interactive_views": MAX_INTERACTIVE_VIEWS,
+        "recommended_input": "10–12 connected photos",
+        "processing": "overlapping four-photo DA3 batches with robust 3D alignment",
         "supported_resolutions": [336, 392, 448],
         "device_policy": "CUDA when installed; otherwise CPU",
         "limitations": "Unmeasured 3D estimates; a measured reference and floor selection are required for an editable room.",
@@ -651,13 +653,13 @@ def neural_capabilities():
 def start_neural_reconstruction(
     capture_id: UUID, model: Literal["small", "base"] = "small",
     resolution: int = 392,
-    indices: str = "0,1,2,3",
+    indices: str = "",
 ):
     capture = json.loads(_fetch("captures", capture_id))
     if resolution not in (336, 392, 448):
         raise HTTPException(status_code=422, detail="Resolution must be 336, 392 or 448")
     try:
-        selected = [int(x.strip()) for x in indices.split(",")]
+        selected = [int(x.strip()) for x in indices.split(",")] if indices.strip() else list(range(capture["frame_count"]))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Provide comma-separated frame indices, for example 0,1,2,3") from exc
     if not (1 <= len(selected) <= MAX_INTERACTIVE_VIEWS) or len(set(selected)) != len(selected):
