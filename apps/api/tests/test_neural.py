@@ -149,6 +149,20 @@ def test_neural_analysis_calibrated_room_provenance(monkeypatch):
         "scene_sample":sample.tolist(),"status":"completed",
     }
     (output/"room-analysis.json").write_text(json.dumps(analysis))
+    quick=client.post(f"/neural/{job['id']}/quick-room",json={
+        "width":4.0,"length":5.0,"height":2.8,
+    })
+    assert quick.status_code==200,quick.text
+    drafted=quick.json()["proposal"]
+    assert drafted["name"]=="Room from photos"
+    assert drafted["source"]["scale_basis"]=="approximate_user_dimensions"
+    assert drafted["source"]["measured_distance_m"] is None
+    assert drafted["source"]["model_kind"]=="neural"
+    assert client.post("/rooms",json=drafted).status_code==201
+    assert client.post(f"/neural/{job['id']}/quick-room",json={
+        "width":0.3,"length":5,"height":2.8,
+    }).status_code==422
+
     proposed=client.post(f"/neural/{job['id']}/layout-proposal",json={
         "floor_plane_id":0,"point_a":[-2,0,-3],"point_b":[2,0,-3],
         "known_distance_m":4,"flip_up":False,
