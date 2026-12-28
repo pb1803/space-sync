@@ -145,6 +145,36 @@ def _write_binary_ply(path:Path, points:np.ndarray, rgb:np.ndarray) -> None:
         file.write(packed.tobytes())
 
 
+def _normalize_photo_grids(photo_paths: list[Path], directory: Path, size: int) -> list[Path]:
+    """Letterbox every view onto the same square grid before DA3 batching.
+
+    DA3 center-crops mixed portrait/landscape batches to the smallest shape.
+    Since different windows have different orientations, the same photograph
+    can otherwise produce different XYZ sample counts, breaking alignment.
+    Padding (rather than cropping) retains the original room field of view.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for index, path in enumerate(photo_paths):
+        image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        if image is None or image.ndim != 3:
+            raise NeuralError(f"Could not decode photograph: {path.name}")
+        height, width = image.shape[:2]
+        scale = size / max(height, width)
+        new_width = max(1, min(size, round(width * scale)))
+        new_height = max(1, min(size, round(height * scale)))
+        resized = cv2.resize(image, (new_width, new_height), interpolation=cv2.INTER_AREA)
+        canvas = np.full((size, size, 3), 114, dtype=np.uint8)
+        x = (size - new_width) // 2
+        y = (size - new_height) // 2
+        canvas[y:y + new_height, x:x + new_width] = resized
+        target = directory / f"view-{index:03d}.png"
+        if not cv2.imwrite(str(target), canvas):
+            raise NeuralError(f"Could not prepare photograph: {path.name}")
+        paths.append(target)
+    return paths
+
+
 def generate_neural_scene(
     photo_paths:list[Path], output:Path, model_name:str,
     resolution:int, progress=lambda stage,percent:None,
@@ -178,6 +208,7 @@ def generate_neural_scene(
     if device=="cuda":
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats()
+    normalized_paths=_normalize_photo_grids(photo_paths, output/"normalized-inputs", resolution)
     batches=overlapping_batches(len(photo_paths), NEURAL_BATCH_SIZE, 2)
     # Store only final aligned vertices for the overlapping views, and avoid
     # retaining all predicted depth tensors across GPU windows.
@@ -194,7 +225,7 @@ def generate_neural_scene(
         try:
             with torch.inference_mode():
                 pred=model.inference(
-                    image=[str(photo_paths[i]) for i in indices],
+                    image=[str(normalized_paths[i]) for i in indices],
                     process_res=resolution, export_dir=None,
                 )
             if device=="cuda":
@@ -251,7 +282,7 @@ def generate_neural_scene(
             except AlignmentError as exc:
                 raise NeuralError(
                     f"Cannot join photo group {batch_index+1}: {exc}. "
-                    "Avoid jumping between opposite walls; capture intermediate views."
+                    "The groups could not be aligned reliably; inspect photo overlap and alignment diagnostics."
                 ) from exc
             stats["batch_number"]=batch_index+1
             stats["overlap_photo_indices"]=sorted(set(current)&set(aligned_views))
@@ -294,6 +325,7 @@ def generate_neural_scene(
         "mode":"neural_multi_batch",
         "model":model_name,"model_id":MODEL_IDS[model_name],
         "input_views":len(photo_paths),"process_resolution":resolution,
+        "image_grid_preprocessing":"square_letterbox_preserve_aspect_ratio",
         "inference_batches":len(batches),
         "batch_indices":batches,
         "alignment_evaluations":alignment_stats,
