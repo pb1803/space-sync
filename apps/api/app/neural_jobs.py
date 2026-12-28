@@ -74,6 +74,9 @@ def process(db_path:str,root:Path,capture:dict,job_id:str,model:str,resolution:i
         )
         update(db_path,job_id,status="completed",stage="Observed scene ready",
                progress=100,metrics=result)
+        # Automatically estimate an editable structural draft; a failure to
+        # detect floor planes must NOT erase the viewable reconstructed model.
+        analyze(db_path,root,job_id)
     except Exception as exc:
         update(db_path,job_id,status="failed",stage="Neural scene generation failed",
                error=str(exc)[:1500])
