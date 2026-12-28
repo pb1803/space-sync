@@ -30,7 +30,7 @@ from .room_analysis_jobs import (
     any_active_for_capture as any_analysis_active_for_capture,
     analysis_path, database as analysis_database, enqueue_analysis, latest_analysis,
 )
-from .room_understanding import RoomUnderstandingError, propose_editable_room
+from .room_understanding import RoomUnderstandingError, propose_editable_room, draft_room_from_dimensions
 from .single_view import inference_available, MODEL_ID, NOTE as SINGLE_VIEW_NOTE
 from .overlap import cached_overlap
 from .job_recovery import recover_interrupted_jobs
@@ -82,7 +82,8 @@ class ScanProvenance(BaseModel):
     dense_id: UUID
     floor_plane_id: int = Field(ge=0, le=30)
     meters_per_unit: float = Field(gt=0, allow_inf_nan=False)
-    measured_distance_m: float = Field(gt=0, le=30, allow_inf_nan=False)
+    measured_distance_m: float | None = Field(default=None, gt=0, le=30, allow_inf_nan=False)
+    scale_basis: Literal["measured","approximate_user_dimensions"] = "measured"
     origin_xyz_colmap: tuple[float, float, float]
     width_axis_xyz: tuple[float, float, float]
     up_axis_xyz: tuple[float, float, float]
@@ -764,6 +765,39 @@ def neural_candidate_planes(job_id: UUID):
     return {"planes": result["planes"], "source": result["source"],
             "total_source_points": result["total_source_points"],
             "note": result["note"], "status":"ready_for_floor_selection"}
+
+
+class QuickRoomDimensions(BaseModel):
+    width: float = Field(ge=1,le=20,allow_inf_nan=False)
+    length: float = Field(ge=1,le=20,allow_inf_nan=False)
+    height: float = Field(ge=1,le=20,allow_inf_nan=False)
+    floor_plane_id: int | None = Field(default=None,ge=0,le=30)
+
+
+@app.post("/neural/{job_id}/quick-room")
+def quick_neural_room(job_id: UUID, dimensions: QuickRoomDimensions):
+    analysis = _read_neural_analysis(job_id)
+    try:
+        draft = draft_room_from_dimensions(
+            analysis, dimensions.width, dimensions.length, dimensions.height,
+            dimensions.floor_plane_id,
+        )
+    except (RoomUnderstandingError, ValueError) as exc:
+        raise HTTPException(status_code=422,detail=str(exc)) from exc
+    basis = draft["room_basis"]
+    draft["proposal"]["source"] = {
+        "dense_id":str(job_id),
+        "model_kind":"neural",
+        "scale_basis":"approximate_user_dimensions",
+        "floor_plane_id":draft["floor_plane_id"],
+        "meters_per_unit":draft["scale"],
+        "measured_distance_m":None,
+        "origin_xyz_colmap":basis["origin_xyz_colmap"],
+        "width_axis_xyz":basis["width_axis"],
+        "up_axis_xyz":basis["up"],
+        "length_axis_xyz":basis["length_axis"],
+    }
+    return draft
 
 
 @app.post("/neural/{job_id}/layout-proposal")
