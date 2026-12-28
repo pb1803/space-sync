@@ -47,3 +47,19 @@ def test_select_photos_excludes_originals_and_previews(tmp_path: Path):
 def test_select_photos_rejects_empty_directory(tmp_path: Path):
     with pytest.raises(ValueError, match="3"):
         select_photos(tmp_path)
+
+
+def test_review_shell_exports_five_surfaces(tmp_path: Path):
+    trimesh = pytest.importorskip("trimesh")
+    from scripts.evaluate_hybrid_room import export_room_shell
+    target = tmp_path / "room.glb"
+    export_room_shell({"width": 4, "length": 5, "height": 2.8}, target)
+    scene = trimesh.load(str(target), force="scene")
+    assert target.stat().st_size > 1000
+    assert len(scene.geometry) == 5
+
+
+def test_review_shell_rejects_invalid_dimensions(tmp_path: Path):
+    from scripts.evaluate_hybrid_room import export_room_shell
+    with pytest.raises(ValueError):
+        export_room_shell({"width": 0, "length": 5, "height": 3}, tmp_path / "bad.glb")
